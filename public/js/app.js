@@ -16,7 +16,7 @@ function onRatingChange() {
 let histories = {}; let historyWindow = null;
 let snapshot = null; let location = null; let favoriteIds = new Set(); let loading = false; let toastTimer;
 let savedPreferences; let hiddenIds = new Set(); let choicesRestored = false; let lastSuccessAt = 0;
-const OUTAGE_MS = 180000;
+const OUTAGE_MS = 180000; const FIRST_HISTORY_WAIT_MS = 1500;
 try { const saved = JSON.parse(localStorage.getItem('christmasdust.favorites') || '[]'); if (Array.isArray(saved)) favoriteIds = new Set(saved.filter(v => typeof v === 'string').slice(0, 5000)); } catch { /* Storage is optional. */ }
 try { savedPreferences = readPreferences(localStorage); hiddenIds = readHidden(localStorage); }
 catch { savedPreferences = readPreferences({ getItem: () => null }); }
@@ -117,6 +117,8 @@ async function poll() {
         if (row.ratings === null) row.ratings = previousRatings.get(row.id) ?? null;
       }
     }
+    // The first list waits briefly for history so totals and order do not jump after it appears.
+    if (!snapshot) await Promise.race([firstHistory, new Promise(resolve => setTimeout(resolve, FIRST_HISTORY_WAIT_MS))]);
     snapshot = next; lastSuccessAt = Date.now();
     const countries = countryFilterState(snapshot.servers, snapshot.meta.serverGeoipConfigured);
     const choices = (id, values) => withSavedChoice(choicesRestored ? $(id).value : savedPreferences[id], values);
@@ -172,5 +174,5 @@ const pollHistory = createHistoryPoller({ fetchHistory: fetch, isHidden: () => d
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) { void poll(); void pollHistory(); }
 });
-void pollHistory(); setInterval(pollHistory, HISTORY_REFRESH_MS);
+const firstHistory = pollHistory(); setInterval(pollHistory, HISTORY_REFRESH_MS);
 void poll(); setInterval(poll, 30000);

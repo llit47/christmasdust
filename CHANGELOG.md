@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Wait briefly for player history before the first list so the player total and order do not jump.
 - Require 40 MiB of free space before a native update and report available space before and after deployment.
 
 - Serve CSS and JavaScript from content-addressed URLs so CDN and browser caches cannot mix releases.
