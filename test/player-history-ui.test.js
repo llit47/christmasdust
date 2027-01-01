@@ -135,7 +135,8 @@ test('oversized reported player counts stay intact beside the chart and open slo
   assert.match(css, /\.player-sparkline\s*\{[^}]*flex:0 1 75px;[^}]*min-width:0;/);
   assert.match(css, /\.population strong\s*\{[^}]*flex:0 0 auto;[^}]*white-space:nowrap;/);
   assert.match(css, /\.server\s*\{[^}]*grid-template-columns:minmax\(0,1fr\) 170px auto 250px;/);
-  assert.match(css, /@media\(max-width:950px\)[\s\S]*grid-template-columns:minmax\(0,1fr\) 150px 235px;/);
+  assert.match(css, /@media\(max-width:950px\)[\s\S]*grid-template-columns:170px minmax\(0,1fr\) auto;/);
+  assert.match(css, /\.server h3\s*\{[^}]*-webkit-line-clamp:2;[^}]*overflow:hidden;/);
   assert.match(css, /@media\(max-width:640px\)[\s\S]*grid-template-columns:minmax\(0,1fr\) auto;/);
 });
 
