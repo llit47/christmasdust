@@ -24,6 +24,15 @@ test('configuration defaults and strict validation', () => {
   for (const env of [{ PORT: '30oops' }, { PORT: '' }, { NODE_ENV: 'prod' }, { QUERY_CONCURRENCY: '0' }, { DISCOVERY_MODE: 'steam' }, { ADMIN_TOKEN: 'short' }, { TRUST_CF_COUNTRY: 'yes' }, { TRUST_CF_COUNTRY: 'true' }, { TRUSTED_PROXIES: 'true' }, { TRUSTED_PROXIES: '1.1.1.1/33' }, { HOST: 'localhost' }, { STEAM_API_KEY: 'oops' }, { STALE_AFTER_MS: '10000' }]) assert.throws(() => readConfig(env));
   assert.equal(readConfig({ TRUSTED_PROXIES: '127.0.0.1/32', TRUST_CF_COUNTRY: 'true' }).trustCf, true);
 });
+test('storage paths must remain distinct after resolving relative components', () => {
+  for (const env of [
+    { SNAPSHOT_PATH: './data/ratings.sqlite' },
+    { RATINGS_PATH: './data/../db', SNAPSHOT_PATH: './db' },
+    { STATS_PATH: './data/snapshot.json' },
+    { STATS_PATH: './data/ratings.sqlite' }
+  ]) assert.throws(() => readConfig(env), /distinct/i);
+  assert.equal(readConfig({ STATS_PATH: ':memory:' }).statsPath, ':memory:');
+});
 test('address normalization, invalid endpoints and private network denial', () => {
   assert.deepEqual(parseAddress('8.8.8.8:00080'), { id: '8.8.8.8:80', ip: '8.8.8.8', port: 80 });
   assert.deepEqual(parseAddress('192.0.1.1:27015'), { id: '192.0.1.1:27015', ip: '192.0.1.1', port: 27015 });

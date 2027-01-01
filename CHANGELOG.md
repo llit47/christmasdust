@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Retain transaction backups on failed rollback and report interrupted updates as failures.
+- Reject overlapping storage paths and prefer joinable servers when suppressing repeated names.
+- Update body-parser, http-cache-semantics and qs within existing dependency ranges.
+
 - Preserve fresh live names and maps during Steam discovery so conflicting metadata cannot hide or revive a server.
 - Show declared bots and label player counts that barely change in 24 hours, without claiming a server is fake. Rank them lower, leave them out of the player total and offer a filter to hide them.
 - Put joinable servers with probable players first in Recommended.

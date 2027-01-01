@@ -38,6 +38,8 @@ export function readConfig(env = process.env) {
     ratingsPath: resolve(env.RATINGS_PATH || './data/ratings.sqlite'),
     snapshotPath: resolve(env.SNAPSHOT_PATH || './data/snapshot.json'), detectionPath: resolve(env.DETECTION_PATH || './config/detection.json'), geoipPath: env.GEOIP_PATH || '' };
   if (cfg.staleAfter < cfg.liveInterval) throw new Error('STALE_AFTER_MS must be >= LIVE_INTERVAL_MS');
+  if (new Set([cfg.snapshotPath, cfg.ratingsPath, cfg.statsPath]).size !== 3)
+    throw new Error('SNAPSHOT_PATH, RATINGS_PATH and STATS_PATH must be distinct');
   return cfg;
 }
 export async function loadDetection(path, mapPath = new URL('../../config/christmas-maps.json', import.meta.url)) {

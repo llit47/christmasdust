@@ -27,6 +27,8 @@ Copy `.env.example` to `.env` for local use. Native installation uses `/etc/chri
 | TRUST_CF_COUNTRY | false | Accept CF-IPCountry only from a trusted immediate peer; requires trusted proxies |
 | ADMIN_TOKEN | empty | Disables admin API when empty; otherwise at least 32 non-whitespace characters |
 
+The snapshot, ratings database and player history database must use distinct paths after resolving relative components. Startup rejects collisions before opening storage.
+
 No precise visitor coordinates are accepted by any API. The frontend reads snapshots and player history separately; neither accepts visitor coordinates.
 
 ## Discovery and detection

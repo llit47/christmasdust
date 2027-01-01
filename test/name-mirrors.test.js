@@ -10,6 +10,7 @@ import { parseAddress } from '../src/utils/address.js';
 import { Monitor } from '../src/services/monitor.js';
 import { PlayerStatsStore, SAMPLE_MS } from '../src/storage/player-stats.js';
 import { SnapshotStore } from '../src/storage/snapshot.js';
+import { filterServers } from '../public/js/filters.js';
 
 const rules = await loadDetection(new URL('../config/detection.json', import.meta.url));
 const name = 'Winter Community XMAS | [Events!]';
@@ -110,6 +111,24 @@ async function monitorFixture(store, ids = endpoints.slice(0, 5)) {
   await monitor.init(); return { monitor, queried };
 }
 
+test('a slower joinable mirror remains visible with the open-slots filter', async () => {
+  const { monitor } = await monitorFixture({ load: async () => null, save: async () => {} });
+  const query = monitor.query;
+  monitor.query = async row => {
+    const result = await query(row);
+    if (row.id === endpoints[0]) return { ...result, password: true };
+    if (row.id === endpoints[1]) return { ...result, numplayers: 32 };
+    return result;
+  };
+  await monitor.run('discovery'); await monitor.run('live');
+  const visible = monitor.snapshot().servers;
+  assert.equal(visible.length, 1);
+  assert.equal(visible[0].id, endpoints[2]);
+  assert.equal(visible[0].password, false);
+  assert.ok(visible[0].players < visible[0].maxPlayers);
+  assert.deepEqual(filterServers(visible, { search: '', slots: true }, new Set()), visible);
+  assert.equal(monitor.servers.size, 5);
+});
 test('public snapshots suppress copies but keep every endpoint queried, persisted and recoverable after restore', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'christmasdust-name-mirrors-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
