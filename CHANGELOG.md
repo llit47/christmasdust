@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve fresh live names and maps during Steam discovery so conflicting metadata cannot hide or revive a server.
+
 - Expand the vetted map catalog with two strong Xmas maps and five probable winter maps from the observed LEGION-CS rotation.
 
 ## 0.4.0
