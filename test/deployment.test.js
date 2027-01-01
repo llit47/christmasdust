@@ -65,6 +65,16 @@ exec ${process.execPath} "$@"
   await writeFile(join(dir, 'fixture/src/services/geoip.js'), 'export const loadGeoip=async()=>()=>({});');
   await writeFile(join(dir, 'fixture/scripts/christmasdust'), '#!/bin/bash\nexit 0\n');
   const mocks = {
+    df: `[[ $1 == -k && $2 == --output=avail && $3 == -- && $4 == "$DEPLOY_TEST_DIR/root/releases" ]]
+case "$DEPLOY_TEST_FAILURE" in
+  low-space) printf 'Avail\\n40959\\n' ;;
+  bad-df) printf 'Avail\\nunknown\\n' ;;
+  failed-df) exit 1 ;;
+  post-df)
+    if [[ -f "$DEPLOY_TEST_DIR/lock" ]]; then exit 1; fi
+    printf 'Avail\\n40960\\n' ;;
+  *) printf 'Avail\\n   40960\\n' ;;
+esac`,
     runuser: 'shift 3; exec "$@"',
     git: 'if [[ $1 == clone ]]; then cp -a "$DEPLOY_TEST_DIR/fixture" "${@: -1}"; else echo candidate; fi',
     npm: '[[ $DEPLOY_TEST_FAILURE != prepare ]]',
@@ -120,7 +130,7 @@ exec /usr/bin/rm "$@"`;
   const persistedStats = new PlayerStatsStore(statsPath);
   const samples = persistedStats.db.prepare('SELECT players FROM player_samples').all().map(row => row.players);
   persistedStats.close();
-  return { releaseDir, statsPath, statsFile, samples, environment, environmentStat, originalEnv, ratingsPath, ratingsFile, result, firstResult, current: await readlink(join(dir, 'root/current')), snapshot, old,
+  return { dir, releaseDir, statsPath, statsFile, samples, environment, environmentStat, originalEnv, ratingsPath, ratingsFile, result, firstResult, current: await readlink(join(dir, 'root/current')), snapshot, old,
     detection: await readFile(detectionPath, 'utf8'), detectionMode: (await stat(detectionPath)).mode & 0o777,
     detectionPath, defaultDetection, backup, backupPath, backupMode: backup === null ? null : (await stat(backupPath)).mode & 0o777,
     backupOwner: backup === null ? null : (await stat(backupPath)).uid,
@@ -143,6 +153,25 @@ for (const [signal, status] of [['TERM', 143], ['INT', 130]]) test(`${signal} af
   assert.equal(state.current, state.old);
   assert.equal(state.detection, legacyBytes);
   assert.equal(state.snapshot, 'previous-snapshot');
+});
+for (const failure of ['low-space', 'bad-df', 'failed-df']) test(`disk preflight rejects ${failure} before creating any files`, async t => {
+  const state = await transaction(t, failure);
+  assert.notEqual(state.result.status, 0);
+  assert.match(state.result.stderr, /free space/i);
+  assert.equal(state.current, state.old);
+  assert.equal(state.detection, legacyBytes);
+  assert.equal(state.snapshot, 'previous-snapshot');
+  assert.equal(state.environment, state.originalEnv);
+  assert.equal(state.events, '');
+  assert.deepEqual((await readdir(state.dir)).sort(), ['bin', 'etc', 'fixture', 'lib', 'root', 'updater']);
+  assert.deepEqual(await readdir(state.releaseDir), ['previous']);
+  assert.deepEqual((await readdir(join(state.dir, 'etc'))).sort(), ['channel', 'christmasdust.env', 'detection.json']);
+});
+test('a failed post-update disk measurement warns without invalidating the deployment', async t => {
+  const state = await transaction(t, 'post-df');
+  assert.equal(state.result.status, 0);
+  assert.notEqual(state.current, state.old);
+  assert.match(state.result.stderr, /free space/i);
 });
 test('release retention protects current and previous despite misleading names and mtimes', async t => {
   const state = await transaction(t, '', true, legacyBytes, { retention: true });
@@ -178,6 +207,7 @@ test('repeating the same revision creates another protected release and still pr
 });
 test('updater commits a prepared, healthy candidate', async t => {
   const { result, current, snapshot, old, detection, detectionMode } = await transaction(t);
+  assert.match(result.stdout, /Free space after update: 40960 KiB/);
   assert.equal(result.status, 0, result.stdout + result.stderr); assert.notEqual(current, old); assert.equal(snapshot.trim(), 'changed');
   const migrated = JSON.parse(detection);
   assert.equal(migrated.version, 2); assert.ok(migrated.strong.includes('weihnachten'));
