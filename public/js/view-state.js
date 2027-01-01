@@ -2,10 +2,6 @@ export function setLocationSort(select, enabled) {
   select.value = enabled ? 'proximity' : 'recommended';
 }
 
-export function renderWhenUnfocused(activeElement, regions, render) {
-  if (!regions.some(region => region.contains(activeElement))) render();
-}
-
 export function createDeferredRender(document, regions, render) {
   let pending = false;
   const flush = () => {

@@ -1,29 +1,33 @@
+import { likelyPlayers, steadyPopulation } from './population.js';
 import { createHistoryPoller, HISTORY_REFRESH_MS } from './player-history.js';
 import { rankServers } from './ranking.js';
 import { serverCard, element } from './render.js';
 import { countryFilterState, filterServers } from './filters.js';
 import { isFavorite, toggleServerFavorite } from './favorites.js';
-import { availableChoice, readPreferences, restoredSort, writePreferences } from './preferences.js';
+import { readPreferences, restoredSort, withSavedChoice, writePreferences } from './preferences.js';
 import { hiddenEntries, hideServer, readHidden, restoreServer, writeHidden } from './hidden.js';
-import { createDeferredRender, lastUpdateLabel, renderWhenUnfocused, setLocationSort, snapshotNotice } from './view-state.js';
+import { createDeferredRender, lastUpdateLabel, setLocationSort, snapshotNotice } from './view-state.js';
 const $ = id => document.getElementById(id);
-const renderAfterRating = createDeferredRender(document, [$('servers'), $('hidden-section')], render);
+// One queue: a render skipped while a card is focused runs as soon as focus leaves.
+const renderWhenFree = createDeferredRender(document, [$('servers'), $('hidden-section')], render);
 function onRatingChange() {
-  if ($('sort').value === 'recommended') renderAfterRating();
+  if ($('sort').value === 'recommended') renderWhenFree();
 }
 let histories = {}; let historyWindow = null;
 let snapshot = null; let location = null; let favoriteIds = new Set(); let loading = false; let toastTimer;
-let savedPreferences; let hiddenIds = new Set(); let choicesRestored = false;
+let savedPreferences; let hiddenIds = new Set(); let choicesRestored = false; let lastSuccessAt = 0;
+const OUTAGE_MS = 180000;
 try { const saved = JSON.parse(localStorage.getItem('christmasdust.favorites') || '[]'); if (Array.isArray(saved)) favoriteIds = new Set(saved.filter(v => typeof v === 'string').slice(0, 5000)); } catch { /* Storage is optional. */ }
 try { savedPreferences = readPreferences(localStorage); hiddenIds = readHidden(localStorage); }
 catch { savedPreferences = readPreferences({ getItem: () => null }); }
 for (const id of ['search', 'confidence', 'sort']) $(id).value = id === 'sort' ? restoredSort(savedPreferences.sort, location) : savedPreferences[id];
-for (const id of ['slots', 'hide-empty', 'favorites']) $(id).checked = savedPreferences[id === 'hide-empty' ? 'hideEmpty' : id];
+const toggles = { slots: 'slots', 'hide-empty': 'hideEmpty', 'hide-bots': 'hideBots', favorites: 'favorites' };
+for (const [id, key] of Object.entries(toggles)) $(id).checked = savedPreferences[key];
 function toast(message) { $('toast').textContent = message; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3000); }
 function saveControls() {
   const value = { search: $('search').value, country: choicesRestored ? $('country').value : savedPreferences.country,
     map: choicesRestored ? $('map').value : savedPreferences.map, confidence: $('confidence').value,
-    sort: $('sort').value, slots: $('slots').checked, hideEmpty: $('hide-empty').checked, favorites: $('favorites').checked };
+    sort: $('sort').value, slots: $('slots').checked, hideEmpty: $('hide-empty').checked, hideBots: $('hide-bots').checked, favorites: $('favorites').checked };
   try { writePreferences(localStorage, value); } catch { /* Storage is optional. */ }
 }
 function saveHiddenState() {
@@ -51,10 +55,12 @@ function renderHidden() {
     row.append(label, button); return row;
   }));
 }
-function toggleFavorite(server) {
+function toggleFavorite(server, event) {
   toggleServerFavorite(server, favoriteIds);
   try { localStorage.setItem('christmasdust.favorites', JSON.stringify([...favoriteIds])); } catch { toast('Favorites are saved for this session only.'); }
   render();
+  // Keyboard activation keeps its place after the cards are rebuilt.
+  if (event?.detail === 0) document.querySelector(`[data-favorite="${server.id}"]`)?.focus();
 }
 async function rate(server, value) {
   try {
@@ -78,22 +84,23 @@ function options(id, values, label) {
   const select = $(id); const chosen = select.value;
   select.replaceChildren(element(document, 'option', label)); select.firstChild.value = '';
   for (const [value, title] of values) { const option = element(document, 'option', title); option.value = value; select.append(option); }
-  select.value = values.some(([value]) => value === chosen) ? chosen : '';
+  select.value = chosen;
 }
 function render() {
   if (!snapshot) return;
+  const steadyIds = new Set(snapshot.servers.filter(row => steadyPopulation(histories[row.id], row)).map(row => row.id));
   const rows = filterServers(snapshot.servers, { search: $('search').value, country: $('country').value,
     map: $('map').value, confidence: $('confidence').value, slots: $('slots').checked,
-    favorites: $('favorites').checked, hideEmpty: $('hide-empty').checked }, favoriteIds, hiddenIds);
-  const sorted = rankServers(rows, { countryCode: snapshot.visitor.countryCode, location, sort: $('sort').value, favoriteIds });
-  $('count').textContent = `${sorted.length} servers · ${sorted.filter(r => r.status === 'online' && !r.stale).reduce((sum, r) => sum + r.players, 0)} players online`;
-  // Defer replacement while a card is focused to preserve keyboard position during polling.
-  $('servers').replaceChildren(...sorted.map(row => serverCard(document, row, { location, favorite: isFavorite(row, favoriteIds), toggleFavorite, hide, copy, rate, history: histories[row.id], historyWindow, onRatingChange })));
+    favorites: $('favorites').checked, hideEmpty: $('hide-empty').checked, hideBots: $('hide-bots').checked }, favoriteIds, hiddenIds, steadyIds);
+  const sorted = rankServers(rows, { countryCode: snapshot.visitor.countryCode, location, sort: $('sort').value, favoriteIds, steadyIds });
+  const people = sorted.filter(r => r.status === 'online' && !r.stale).reduce((sum, r) => sum + likelyPlayers(r, steadyIds.has(r.id)), 0);
+  $('count').textContent = `${sorted.length} servers · about ${people} players (bots excluded)`;
+  const active = ['search', 'country', 'map', 'confidence'].filter(id => $(id).value).length + Object.keys(toggles).filter(id => $(id).checked).length;
+  $('reset').hidden = active === 0;
+  $('toggle-filters').textContent = active ? `Filters (${active})` : 'Filters';
+  $('servers').replaceChildren(...sorted.map(row => serverCard(document, row, { location, favorite: isFavorite(row, favoriteIds), toggleFavorite, hide, copy, rate, history: histories[row.id], historyWindow, steady: steadyIds.has(row.id), onRatingChange })));
   if (!sorted.length) $('servers').append(element(document, 'p', snapshot.servers.length && snapshot.servers.every(row => row.stale === true) ? 'No recently verified servers are available yet.' : snapshot.servers.length ? 'No servers match these filters. Try a broader search.' : 'No winter servers in the snapshot yet. Discovery may be warming up, or the operator may need to configure discovery or curated servers.', 'empty'));
   renderHidden();
-}
-function renderAfterPoll() {
-  renderWhenUnfocused(document.activeElement, [$('servers'), $('hidden-section')], render);
 }
 async function poll() {
   if (loading || document.hidden) return;
@@ -110,16 +117,18 @@ async function poll() {
         if (row.ratings === null) row.ratings = previousRatings.get(row.id) ?? null;
       }
     }
-    snapshot = next;
+    snapshot = next; lastSuccessAt = Date.now();
     const countries = countryFilterState(snapshot.servers, snapshot.meta.serverGeoipConfigured);
-    options('country', countries.choices, countries.disabled ? 'Countries unavailable' : 'All countries');
-    $('country').disabled = countries.disabled;
+    const choices = (id, values) => withSavedChoice(choicesRestored ? $(id).value : savedPreferences[id], values);
+    const countryChoices = choices('country', countries.choices);
+    options('country', countryChoices, countries.disabled ? 'Countries unavailable' : 'All countries');
+    $('country').disabled = countryChoices.length === 0;
     $('country-status').textContent = countries.message;
     const maps = [...new Set(snapshot.servers.filter(s => s.stale !== true).map(s => s.map).filter(Boolean))].sort().map(s => [s, s]);
-    options('map', maps, 'All maps');
+    options('map', choices('map', maps), 'All maps');
     if (!choicesRestored) {
-      $('country').value = availableChoice(savedPreferences.country, countries.choices);
-      $('map').value = availableChoice(savedPreferences.map, maps);
+      $('country').value = savedPreferences.country;
+      $('map').value = savedPreferences.map;
       choicesRestored = true;
     }
     saveControls();
@@ -127,14 +136,24 @@ async function poll() {
     $('last-update').textContent = lastUpdateLabel(snapshot.meta.lastLiveAt);
     $('version').textContent = `v${snapshot.version}`;
     if (!location) $('location-status').textContent = snapshot.visitor.countryCode ? `Servers in ${snapshot.visitor.countryCode} are preferred. Use your location for approximate distance; coordinates stay in this browser.` : $('country').disabled ? 'Server locations are unavailable. Your coordinates stay in this browser if you choose Use my location.' : 'Choose a country to filter, or use your location for approximate distance. Coordinates stay in this browser.';
-    renderAfterPoll();
+    renderWhenFree();
   } catch {
-    if (snapshot) { snapshot.servers = snapshot.servers.map(row => ({ ...row, stale: true })); renderAfterPoll(); }
-    $('status').textContent = 'Could not reach the snapshot service. Waiting for fresh server data; retrying automatically.'; }
+    // One failed request says nothing about the servers; expire them only in a real outage.
+    if (snapshot && Date.now() - lastSuccessAt > OUTAGE_MS) { snapshot.servers = snapshot.servers.map(row => ({ ...row, stale: true })); renderWhenFree(); }
+    $('status').textContent = snapshot ? 'Connection problem. Showing the last received list; retrying automatically.' : 'Could not load the server list. Retrying automatically.'; }
   finally { loading = false; }
 }
 $('filters').addEventListener('submit', event => event.preventDefault());
 $('filters').addEventListener('input', () => { saveControls(); render(); });
+$('reset').addEventListener('click', () => {
+  for (const id of ['search', 'country', 'map', 'confidence']) $(id).value = '';
+  for (const id of Object.keys(toggles)) $(id).checked = false;
+  saveControls(); render();
+});
+$('toggle-filters').addEventListener('click', () => {
+  const open = $('toggle-filters').getAttribute('aria-expanded') !== 'true';
+  $('toggle-filters').setAttribute('aria-expanded', String(open)); $('filters').className = open ? 'filters open' : 'filters';
+});
 $('hidden-section').addEventListener('toggle', renderHidden);
 $('sort').addEventListener('change', () => { if ($('sort').value === 'proximity' && !location) toast('Use my location to sort by distance.'); });
 $('locate').addEventListener('click', () => {
@@ -149,7 +168,7 @@ $('locate').addEventListener('click', () => {
   }, () => { $('locate').disabled = false; $('location-status').textContent = 'Location was unavailable or declined. All server browsing and country filters still work.'; }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
 });
 const pollHistory = createHistoryPoller({ fetchHistory: fetch, isHidden: () => document.hidden,
-  onHistory: (next, window) => { histories = next; historyWindow = window; renderAfterPoll(); } });
+  onHistory: (next, window) => { histories = next; historyWindow = window; renderWhenFree(); } });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) { void poll(); void pollHistory(); }
 });

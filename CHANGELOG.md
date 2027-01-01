@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Show declared bots and label player counts that barely change in 24 hours, without claiming a server is fake. Rank them lower, leave them out of the player total and offer a filter to hide them.
+- Put joinable servers with probable players first in Recommended.
+- Keep saved map and country filters when no current server matches, and add a filter reset.
+- Keep the last list through a brief connection failure, show unavailable favorites in the Favorites view and stop skipping history refreshes.
+- Shorten the heading, filters and server cards, with collapsible filters on phones.
 - Expand the vetted map catalog with two strong Xmas maps and five probable winter maps from the observed LEGION-CS rotation.
 
 ## 0.4.0

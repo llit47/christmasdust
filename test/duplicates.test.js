@@ -132,8 +132,8 @@ test('a fresh responding alias stays visible after the higher-relevance represen
   const filters = { search: '', country: '', map: '', confidence: '', slots: false,
     favorites: true, hideEmpty: false };
   assert.deepEqual(filterServers(rows, filters, new Set([preferred])), rows);
-  // The visitor recommendation comparator still puts relevance before health.
-  assert.equal(rankServers([failed, monitor.servers.get(healthy)])[0].id, preferred);
+  // Visitors see the joinable alias first even though the failed one has a higher score.
+  assert.equal(rankServers([failed, monitor.servers.get(healthy)])[0].id, healthy);
 });
 
 test('cached API exposes duplicate counts and endpoint IDs, never internal fingerprints', async t => {
