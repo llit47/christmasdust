@@ -1,7 +1,7 @@
 import test from 'node:test';
 import { PlayerStatsStore } from '../src/storage/player-stats.js';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, symlink, readlink, rm, chmod, stat, rename } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, symlink, readlink, rm, chmod, stat, rename, readdir, utimes } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -10,11 +10,26 @@ import { spawnSync } from 'node:child_process';
 const legacy = { strong: ['christmas', 'xmas', 'santa', 'noel', 'weihnacht', 'swieta'],
   weak: ['winter', 'snow', 'snowy'], include: ['8.8.8.8:27015'], exclude: ['1.1.1.1:27016'] };
 const legacyBytes = `${JSON.stringify(legacy, null, 2)}\n`;
+const releases = ['20251001T010000-111111111111-aaaaaaaa', '20251002T010000-222222222222-bbbbbbbb',
+  '20251003T010000-333333333333-cccccccc', '20251003T010000-333333333333-dddddddd'];
+const foreign = ['staging.12345678', 'backup', '20251004T010000-444444444444-eeeeeeee.bak'];
+const linked = '20251005T010000-555555555555-ffffffff';
+const candidateRevision = '0123456789abcdef0123456789abcdef01234567';
 async function transaction(t, failure = '', initialSnapshot = true, detectionBytes = legacyBytes, options = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'christmasdust-deploy-')); t.after(() => rm(dir, { recursive: true, force: true }));
   for (const sub of ['root/releases/previous', 'root/node/bin', 'etc', 'lib', 'bin', 'fixture/config', 'fixture/src/config', 'fixture/src/services', 'fixture/src/utils', 'fixture/src/storage', 'fixture/scripts']) await mkdir(join(dir, sub), { recursive: true });
   await chmod(join(dir, 'etc'), 0o750);
-  const old = join(dir, 'root/releases/previous');
+  const releaseDir = join(dir, 'root/releases');
+  const old = join(releaseDir, options.retention ? releases[0] : 'previous');
+  if (options.retention) {
+    for (const name of [...releases, ...foreign]) await mkdir(join(releaseDir, name));
+    await writeFile(join(releaseDir, releases[1], 'REVISION'), 'older');
+    await writeFile(join(dir, 'root/node/keep'), 'protected');
+    await symlink(join(dir, 'root/node'), join(releaseDir, linked));
+    await symlink(join(dir, 'root/node'), join(releaseDir, releases[1], 'nested'));
+    await utimes(join(releaseDir, releases[1]), 2000000000, 2000000000);
+    await utimes(join(releaseDir, releases[3]), 1000000000, 1000000000);
+  }
   await symlink(old, join(dir, 'root/current'));
   if (failure === 'stale-link') await symlink(old, join(dir, 'root/next-link'));
   await writeFile(join(dir, 'root/node/bin/node'), `#!/bin/bash
@@ -62,6 +77,14 @@ exec ${process.execPath} "$@"
     systemctl: 'if [[ $1 == stop && $DEPLOY_TEST_FAILURE == config-changed && ! -e $DEPLOY_TEST_DIR/config-edit-done ]]; then printf \'\\n\' >> "$DEPLOY_TEST_DETECTION_PATH"; touch "$DEPLOY_TEST_DIR/config-edit-done"; fi\nif [[ $1 == start ]]; then revision=$(cat "$DEPLOY_TEST_DIR/root/current/REVISION"); if [[ $revision == old ]] && grep -q \'"version": 2\' "$DEPLOY_TEST_DETECTION_PATH"; then echo incompatible-old-config >> "$DEPLOY_TEST_DIR/events"; exit 42; fi; if [[ $revision == candidate ]]; then (cd "$DEPLOY_TEST_DIR/root/current" && "$DEPLOY_TEST_DIR/root/node/bin/node" --env-file="$DEPLOY_TEST_DIR/etc/christmasdust.env" --input-type=module -e \'import {readConfig} from "./src/config/index.js"; import {RatingsStore} from "./src/storage/ratings.js"; import {PlayerStatsStore} from "./src/storage/player-stats.js"; const config=readConfig(); new PlayerStatsStore(config.statsPath).close(); console.log("stats-path:"+config.statsPath); const path=config.ratingsPath; new RatingsStore(path).close(); console.log("ratings-path:"+path);\') >> "$DEPLOY_TEST_DIR/events"; echo changed > "$DEPLOY_TEST_DIR/lib/snapshot.json"; fi; fi\nexit 0',
     curl: 'revision=$(cat "$DEPLOY_TEST_DIR/root/current/REVISION"); if [[ $DEPLOY_TEST_FAILURE == health && $revision == candidate ]]; then exit 22; fi; if [[ $DEPLOY_TEST_FAILURE == revision && $revision == candidate ]]; then revision=wrong; fi; printf \'{"ready":true,"revision":"%s"}\\n\' "$revision"'
   };
+  if (options.retention) {
+    mocks.git = mocks.git.replace('echo candidate', 'echo ' + candidateRevision);
+    mocks.systemctl = mocks.systemctl.replace('== candidate', '== ' + candidateRevision);
+    mocks.curl = mocks.curl.replaceAll('== candidate', '== ' + candidateRevision);
+    mocks.date = 'echo 20240101T000000';
+    mocks.rm = `if [[ $DEPLOY_TEST_FAILURE == prune && ${'${@: -1}'} == "$DEPLOY_TEST_DIR/root/releases/${releases[1]}" ]]; then exit 13; fi
+exec /usr/bin/rm "$@"`;
+  }
   if (['restore-fsync', 'rollback-health'].includes(failure)) {
     mocks.curl = 'if [[ $DEPLOY_TEST_FAILURE == rollback-health ]]; then exit 22; fi\n' +
       mocks.curl.replace('== health', '== restore-fsync');
@@ -97,7 +120,7 @@ exec ${process.execPath} "$@"
   const persistedStats = new PlayerStatsStore(statsPath);
   const samples = persistedStats.db.prepare('SELECT players FROM player_samples').all().map(row => row.players);
   persistedStats.close();
-  return { statsPath, statsFile, samples, environment, environmentStat, originalEnv, ratingsPath, ratingsFile, result, firstResult, current: await readlink(join(dir, 'root/current')), snapshot, old,
+  return { releaseDir, statsPath, statsFile, samples, environment, environmentStat, originalEnv, ratingsPath, ratingsFile, result, firstResult, current: await readlink(join(dir, 'root/current')), snapshot, old,
     detection: await readFile(detectionPath, 'utf8'), detectionMode: (await stat(detectionPath)).mode & 0o777,
     detectionPath, defaultDetection, backup, backupPath, backupMode: backup === null ? null : (await stat(backupPath)).mode & 0o777,
     backupOwner: backup === null ? null : (await stat(backupPath)).uid,
@@ -120,6 +143,38 @@ for (const [signal, status] of [['TERM', 143], ['INT', 130]]) test(`${signal} af
   assert.equal(state.current, state.old);
   assert.equal(state.detection, legacyBytes);
   assert.equal(state.snapshot, 'previous-snapshot');
+});
+test('release retention protects current and previous despite misleading names and mtimes', async t => {
+  const state = await transaction(t, '', true, legacyBytes, { retention: true });
+  assert.equal(state.result.status, 0, state.result.stderr);
+  assert.deepEqual((await readdir(state.releaseDir)).sort(),
+    [basename(state.current), releases[0], releases[3], linked, ...foreign].sort());
+  assert.equal(await readlink(join(state.releaseDir, linked)), join(state.releaseDir, '../node'));
+  assert.equal(await readFile(join(state.releaseDir, '../node/keep'), 'utf8'), 'protected');
+  for (const name of releases.slice(1, 3)) assert.ok(state.result.stdout.includes(name));
+});
+for (const failure of ['health', 'management', 'channel']) test(`no release pruning after ${failure} failure`, async t => {
+  const state = await transaction(t, failure, true, legacyBytes, { retention: true });
+  assert.notEqual(state.result.status, 0);
+  const remaining = await readdir(state.releaseDir);
+  assert.ok(releases.every(name => remaining.includes(name)));
+});
+test('a pruning error warns and leaves the healthy release committed', async t => {
+  const state = await transaction(t, 'prune', true, legacyBytes, { retention: true });
+  assert.equal(state.result.status, 0);
+  assert.notEqual(state.current, state.old);
+  assert.ok(state.result.stderr.includes(releases[1]));
+  const remaining = await readdir(state.releaseDir);
+  assert.ok(remaining.includes(releases[1]));
+  assert.ok(!remaining.includes(releases[2]));
+});
+test('repeating the same revision creates another protected release and still prunes', async t => {
+  const state = await transaction(t, '', true, legacyBytes, { retention: true, repeatUpdate: true });
+  assert.equal(state.result.status, 0, state.result.stderr);
+  const remaining = (await readdir(state.releaseDir)).filter(name => !foreign.includes(name) && name !== linked);
+  assert.equal(remaining.length, 3);
+  assert.equal(remaining.filter(name => name.includes(candidateRevision.slice(0, 12))).length, 2);
+  assert.ok(remaining.includes(releases[3]));
 });
 test('updater commits a prepared, healthy candidate', async t => {
   const { result, current, snapshot, old, detection, detectionMode } = await transaction(t);
