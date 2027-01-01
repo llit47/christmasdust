@@ -132,11 +132,11 @@ test('oversized reported player counts stay intact beside the chart and open slo
   }
   const css = await readFile(new URL('../public/style.css', import.meta.url), 'utf8');
   assert.match(css, /\.population\s*\{[^}]*min-width:0;/);
-  assert.match(css, /\.player-sparkline\s*\{[^}]*flex:0 1 60px;[^}]*min-width:0;/);
+  assert.match(css, /\.player-sparkline\s*\{[^}]*flex:0 1 75px;[^}]*min-width:0;/);
   assert.match(css, /\.population strong\s*\{[^}]*flex:0 0 auto;[^}]*white-space:nowrap;/);
-  assert.match(css, /\.server\s*\{[^}]*grid-template-columns:minmax\(0,1fr\) 125px 235px;/);
-  assert.match(css, /@media\(max-width:950px\)[\s\S]*grid-template-columns:minmax\(0,1fr\) 110px 210px;/);
-  assert.match(css, /@media\(max-width:640px\)[\s\S]*grid-template-columns:minmax\(0,1fr\) 118px;/);
+  assert.match(css, /\.server\s*\{[^}]*grid-template-columns:minmax\(0,1fr\) 170px auto 250px;/);
+  assert.match(css, /@media\(max-width:950px\)[\s\S]*grid-template-columns:minmax\(0,1fr\) 150px 235px;/);
+  assert.match(css, /@media\(max-width:640px\)[\s\S]*grid-template-columns:minmax\(0,1fr\) auto;/);
 });
 
 test('history polling is independent, throttled to five minutes, pauses hidden and retries stale visibility', async () => {
@@ -170,8 +170,8 @@ test('CSS keeps charts inside the existing count line at desktop and mobile size
   const app = await readFile(new URL('../public/js/app.js', import.meta.url), 'utf8');
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.match(css, /\.population-top\s*\{[^}]*display:flex;[^}]*align-items:center;[^}]*flex-wrap:nowrap;[^}]*height:30px;/);
-  assert.match(css, /\.player-sparkline\s*\{[^}]*width:60px;[^}]*height:24px;/);
-  assert.match(css, /@media\(max-width:640px\)[\s\S]*\.player-sparkline\s*\{[^}]*width:54px;[^}]*height:22px;/);
+  assert.match(css, /\.player-sparkline\s*\{[^}]*width:75px;[^}]*height:30px;/);
+  assert.match(css, /@media\(max-width:640px\)[\s\S]*\.player-sparkline\s*\{[^}]*width:75px;/);
   assert.doesNotMatch(source, /innerHTML|outerHTML|insertAdjacentHTML/);
   const lock = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8'));
   assert.equal(pkg.version, '0.4.0'); assert.equal(lock.version, pkg.version); assert.equal(lock.packages[''].version, pkg.version);

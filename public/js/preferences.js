@@ -1,7 +1,7 @@
 export const preferencesKey = 'christmasdust.preferences.v1';
 
 const defaults = { search: '', country: '', map: '', confidence: '', sort: 'recommended',
-  slots: false, hideEmpty: false, favorites: false };
+  slots: false, hideEmpty: false, hideBots: false, favorites: false };
 const select = (value, allowed) => allowed.includes(value) ? value : '';
 const normalize = value => ({
   search: typeof value?.search === 'string' ? value.search.slice(0, 200) : '',
@@ -9,7 +9,7 @@ const normalize = value => ({
   map: typeof value?.map === 'string' ? value.map.slice(0, 200) : '',
   confidence: select(value?.confidence, ['', 'high', 'probable', 'curated']),
   sort: select(value?.sort, ['recommended', 'players', 'proximity']) || 'recommended',
-  slots: value?.slots === true, hideEmpty: value?.hideEmpty === true, favorites: value?.favorites === true
+  slots: value?.slots === true, hideEmpty: value?.hideEmpty === true, hideBots: value?.hideBots === true, favorites: value?.favorites === true
 });
 
 export function readPreferences(storage) {
@@ -27,8 +27,10 @@ export function writePreferences(storage, value) {
   catch { return false; }
 }
 
-export function availableChoice(saved, options) {
-  return options.some(([value]) => value === saved) ? saved : '';
+// Keep a saved choice selectable when no current server matches it, so a stale
+// snapshot or map rotation never erases the visitor's filter.
+export function withSavedChoice(saved, options) {
+  return !saved || options.some(([value]) => value === saved) ? options : [...options, [saved, `${saved} (none right now)`]];
 }
 
 export function restoredSort(saved, location) {

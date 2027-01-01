@@ -1,4 +1,6 @@
 export const HISTORY_REFRESH_MS = 300000;
+// Interval ticks can arrive slightly early relative to the previous delayed tick.
+const TIMER_SLACK_MS = 5000;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export function playerSparkline(document, points, maxPlayers, historyWindow) {
@@ -84,7 +86,7 @@ export function playerSparkline(document, points, maxPlayers, historyWindow) {
 export function createHistoryPoller({ fetchHistory, onHistory, now = Date.now, isHidden = () => false }) {
   let loading = false; let lastAttemptAt = -Infinity;
   return async function pollHistory() {
-    if (loading || isHidden() || now() - lastAttemptAt < HISTORY_REFRESH_MS) return;
+    if (loading || isHidden() || now() - lastAttemptAt < HISTORY_REFRESH_MS - TIMER_SLACK_MS) return;
     loading = true; lastAttemptAt = now();
     try {
       const response = await fetchHistory('/api/player-history', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
