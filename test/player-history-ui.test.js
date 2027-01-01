@@ -177,7 +177,7 @@ test('CSS keeps charts inside the existing count line at desktop and mobile size
   const lock = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8'));
   assert.equal(pkg.version, '0.4.0'); assert.equal(lock.version, pkg.version); assert.equal(lock.packages[''].version, pkg.version);
   assert.deepEqual(Object.keys(pkg.dependencies).sort(), ['express', 'gamedig', 'helmet', 'maxmind', 'proxy-addr']);
-  assert.match(app, /void pollHistory\(\); setInterval\(pollHistory, HISTORY_REFRESH_MS\)/);
+  assert.match(app, /const firstHistory = pollHistory\(\); setInterval\(pollHistory, HISTORY_REFRESH_MS\)/);
   assert.match(app, /visibilitychange[\s\S]*void pollHistory\(\)/);
   assert.doesNotMatch(app.slice(app.indexOf('async function poll()'), app.indexOf("$('filters').addEventListener")), /pollHistory|player-history/);
 });

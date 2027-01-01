@@ -12,7 +12,7 @@ for (const match of source.matchAll(/^import \{ ([^}]+) \} from '([^']+)';$/gm))
 }
 const nodes = root => [root, ...root.children.flatMap(nodes)];
 
-async function fixture(sort = 'recommended', { initialSnapshot, favoriteIds = [] } = {}) {
+async function fixture(sort = 'recommended', { initialSnapshot, favoriteIds = [], history, timers = () => {} } = {}) {
   const elements = new Map();
   const document = { hidden: false, listeners: {},
     addEventListener(name, callback) { this.listeners[name] = callback; },
@@ -20,6 +20,7 @@ async function fixture(sort = 'recommended', { initialSnapshot, favoriteIds = []
       if (!elements.has(id)) elements.set(id, this.createElement('div'));
       return elements.get(id);
     },
+    createElementNS(_namespace, tag) { return this.createElement(tag); },
     createElement(tag) {
       return { tag, children: [], listeners: {}, attributes: {}, value: '', checked: false, rebuilds: 0,
         setAttribute(name, value) { this.attributes[name] = value; },
@@ -48,9 +49,9 @@ async function fixture(sort = 'recommended', { initialSnapshot, favoriteIds = []
   runInNewContext(source.replace(/^import .*;\n/gm, ''), {
     ...dependencies, document, navigator: {}, AbortSignal,
     localStorage: { getItem: key => key.endsWith('preferences') ? JSON.stringify({ sort }) : key.endsWith('favorites') ? JSON.stringify(favoriteIds) : null, setItem() {} },
-    setInterval() {}, setTimeout() {}, clearTimeout() {},
+    setInterval() {}, setTimeout: timers, clearTimeout() {},
     fetch: async path => {
-      if (path === '/api/player-history') return { ok: false };
+      if (path === '/api/player-history') return history ?? { ok: false };
       if (path === '/api/ratings') {
         voteReads++;
         if (heldVote) await heldVote;
@@ -64,10 +65,10 @@ async function fixture(sort = 'recommended', { initialSnapshot, favoriteIds = []
   await delay(0);
   const list = document.getElementById('servers');
   const order = () => list.children.map(card => nodes(card).find(node => node.tag === 'h3').textContent);
-  const button = nodes(list.children[1]).find(node => node.textContent === '👍 0');
+  const button = list.children[1] && nodes(list.children[1]).find(node => node.textContent === '👍 0');
   const counts = id => nodes(list.children.find(card => nodes(card).some(node => node.tag === 'h3' && node.textContent === id)))
     .filter(node => node.tag === 'button' && /^[👍👎]/u.test(node.textContent ?? '')).map(node => node.textContent);
-  return { document, list, order, counts, button, setFailure: () => { fail = true; },
+  return { document, list, total: () => document.getElementById('count').textContent, order, counts, button, setFailure: () => { fail = true; },
     holdVote: () => { heldVote = new Promise(resolve => { releaseVote = resolve; }); },
     releaseVote: () => { releaseVote(); heldVote = null; }, voteReads: () => voteReads,
     snapshotReads: () => snapshotReads,
@@ -192,3 +193,25 @@ for (const sort of ['players', 'proximity']) {
     assert.equal(ui.list.rebuilds, rebuilds);
   });
 }
+
+test('the first list waits for history so flat servers never inflate the total', async () => {
+  let release;
+  const history = new Promise(resolve => { release = resolve; });
+  const view = await fixture('recommended', { history });
+  assert.equal(view.list.children.length, 0);
+  release({ ok: true, json: async () => ({ startAt: 0, bucketMs: 1800000,
+    histories: { '8.8.8.8:27015': Array(48).fill(9) } }) });
+  await delay(5);
+  assert.match(view.total(), /^2 servers · about 1 players/);
+  assert.deepEqual(view.order(), ['9.9.9.9:27015', '8.8.8.8:27015']);
+});
+
+test('slow history delays the first list only until the bounded wait ends', async () => {
+  const waits = [];
+  const view = await fixture('recommended', { history: new Promise(() => {}), timers: (done, ms) => waits.push([done, ms]) });
+  assert.equal(view.list.children.length, 0);
+  const [done, ms] = waits.find(([, ms]) => ms < 3000);
+  assert.ok(ms <= 1500);
+  done(); await delay(5);
+  assert.equal(view.list.children.length, 2);
+});
