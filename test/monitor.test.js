@@ -135,7 +135,7 @@ test('one live failure does not abort successful queries', async () => {
   await monitor.init(); await monitor.run('discovery'); await monitor.run('live');
   assert.equal(monitor.servers.get(a.id).players, 3); assert.equal(monitor.servers.get(b.id).misses, 1); assert.equal(monitor.snapshot().meta.livePartial, true);
 });
-test('two complete non-matching observations retire automatic candidates and free query capacity', async () => {
+test('fresh live evidence survives conflicting Steam results and a timeout until it ages out', async () => {
   const normal = { ...a, name: 'Normal Public Server', map: 'de_dust2' };
   let discovery = [a, b]; let queries = [];
   const { monitor, advance } = fixture({
@@ -144,20 +144,56 @@ test('two complete non-matching observations retire automatic candidates and fre
   });
   await monitor.init(); await monitor.run('discovery'); await monitor.run('live');
   assert.equal(monitor.servers.get(a.id).classification.confidence, 'high');
-  const lastMatchingDiscovery = monitor.servers.get(a.id).discoveredAt;
+  const lastMatch = monitor.servers.get(a.id).lastThemeMatchAt;
   discovery = [normal, b]; advance(1000); await monitor.run('discovery');
-  assert.equal(monitor.servers.get(a.id).themeMisses, 1);
-  assert.equal(monitor.servers.get(a.id).discoveredAt, lastMatchingDiscovery);
-  assert.equal(monitor.snapshot().servers.some(row => row.id === a.id), false);
+  assert.equal(monitor.servers.get(a.id).themeMisses, 0);
+  assert.equal(monitor.servers.get(a.id).lastThemeMatchAt, lastMatch);
+  assert.equal(monitor.snapshot().servers.find(row => row.id === a.id).classification.confidence, 'high');
   // A failed GameDig query supplies no theme evidence.
   monitor.query = async row => { queries.push(row.id); if (row.id === a.id) throw Error('UDP timeout'); return { name: 'Christmas B', map: 'de_xmas' }; };
-  await monitor.run('live'); assert.equal(monitor.servers.get(a.id).themeMisses, 1);
+  await monitor.run('live'); assert.equal(monitor.servers.get(a.id).themeMisses, 0);
   advance(1000); await monitor.run('discovery');
+  assert.equal(monitor.servers.get(a.id).themeMisses, 0);
+  advance(monitor.config.staleAfter); await monitor.run('discovery');
+  assert.equal(monitor.servers.get(a.id).themeMisses, 1);
+  await monitor.run('discovery');
   assert.equal(monitor.servers.has(a.id), false);
   await monitor.run('discovery'); assert.equal(monitor.servers.has(a.id), false);
   queries = []; await monitor.run('live'); assert.deepEqual(queries, [b.id]);
   discovery = [a, b]; await monitor.run('discovery');
   assert.equal(monitor.servers.get(a.id).classification.confidence, 'high');
+});
+test('Steam map changes cannot hide or resurrect a fresh live row, even across restore', async () => {
+  let saved;
+  let discovery = { ...a, name: 'Public', map: 'cs_xmas_italy', discoverySources: ['regional'] };
+  let live = { name: 'Public', map: 'cs_xmas_italy', numplayers: 12, maxplayers: 32 };
+  const options = {
+    store: { load: async () => saved, save: async value => { saved = structuredClone(value); } },
+    discover: async () => ({ servers: [discovery], successfulRequests: 1 }),
+    query: async () => live
+  };
+  const { monitor } = fixture(options);
+  await monitor.init(); await monitor.run('discovery'); await monitor.run('live');
+  discovery = { ...discovery, map: 'de_dust2', tags: 'secure', discoverySources: ['map:de_dust2'] };
+  await monitor.run('discovery');
+  const row = monitor.snapshot().servers[0];
+  assert.equal(row.map, live.map);
+  assert.equal(row.status, 'online');
+  assert.equal(row.classification.confidence, 'high');
+  assert.equal(row.classification.signals[0].kind, 'known-strong-map');
+  assert.equal(monitor.servers.get(a.id).discoveryTags, 'secure');
+  assert.deepEqual(monitor.servers.get(a.id).discoverySources, ['regional', 'map:de_dust2']);
+  const restored = fixture(options).monitor;
+  await restored.init();
+  assert.equal(restored.snapshot().servers[0].classification.confidence, 'high');
+  live = { ...live, map: 'de_dust2' };
+  await restored.run('live');
+  discovery = { ...discovery, name: 'Christmas', map: 'cs_xmas_italy' };
+  await restored.run('discovery');
+  assert.equal(restored.snapshot().servers.length, 0);
+  assert.equal(restored.servers.get(a.id).themeMisses, 1);
+  await restored.run('live');
+  assert.equal(restored.servers.has(a.id), false);
 });
 test('incomplete metadata does not retire a candidate, but unseen theme evidence ages out', async () => {
   const { monitor, advance } = fixture();
@@ -165,6 +201,7 @@ test('incomplete metadata does not retire a candidate, but unseen theme evidence
   monitor.add({ ...a, name: 'Normal Public Server', map: '' });
   assert.equal(monitor.servers.get(a.id).themeMisses, 0);
   assert.equal(monitor.servers.get(a.id).classification.confidence, 'high');
+  advance(monitor.config.staleAfter + 1);
   monitor.add({ ...a, name: 'Normal Public Server', map: 'de_dust2' });
   assert.equal(monitor.servers.get(a.id).themeMisses, 1);
   monitor.query = async () => ({ name: 'Normal Public Server' });
