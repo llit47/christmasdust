@@ -2,7 +2,7 @@
 // server reports; they never claim that a server is fake.
 const MIN_POINTS = 40; // at least 20 of the last 24 measured hours
 const MIN_PLAYERS = 3;
-const MAX_SPREAD = 1;
+const MAX_SPREAD = 2;
 
 export function reportedBots(server) {
   const bots = Number.isFinite(server.bots) ? server.bots : 0;
