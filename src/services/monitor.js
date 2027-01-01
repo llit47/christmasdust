@@ -300,17 +300,29 @@ export class Monitor {
     }
     return true;
   }
+  // A few silent servers or a capped Steam list are routine and stay visible as
+  // livePartial/discoveryPartial. Degraded means visitors may be seeing outdated results.
+  degraded(rows, liveStale) {
+    const { persistenceError, discoveryDisabled, discoveryPartial, livePartial, lastDiscoveryAt, lastLiveAt } = this.state;
+    const discoveryOverdue = !discoveryDisabled && (lastDiscoveryAt === null ? discoveryPartial :
+      this.now() - lastDiscoveryAt > 3 * this.config.discoveryInterval);
+    const liveOverdue = lastLiveAt === null ? livePartial : liveStale;
+    const verified = rows.filter(row => row.lastSeenAt);
+    const mostlyStale = verified.filter(row => row.stale).length * 2 > verified.length;
+    return persistenceError || discoveryOverdue || liveOverdue || mostlyStale;
+  }
   snapshot() {
     const age = this.state.lastLiveAt === null ? null : Math.max(0, this.now() - this.state.lastLiveAt);
     // CS 1.6 supports 32 clients. Keep oversized records monitored so they can recover.
     const rows = [...this.servers.values()].filter(s => s.classification.confidence !== 'none' && !(s.maxPlayers > 32)).map(({ discoveredAt, themeMisses, lastThemeMatchAt, discoveryTags, discoveryDescription, discoverySources, ...row }) => ({ ...row,
       stale: !row.lastSeenAt || this.now() - row.lastSeenAt > this.config.staleAfter,
       stability: row.misses >= 3 ? 'unreachable' : row.misses ? 'intermittent' : row.lastSeenAt ? 'responding' : 'unverified' }));
+    const stale = age === null || age > this.config.staleAfter;
     const manifests = filterMirroredManifests(rows);
     const names = filterSameNameMirrors(manifests);
     const grouped = groupDuplicates(names);
     return { servers: grouped,
-      meta: { ...this.state, snapshotAgeMs: age, stale: age === null || age > this.config.staleAfter,
+      meta: { ...this.state, snapshotAgeMs: age, stale,
         coverage: { ...this.coverage, visibility: {
           monitoredEndpoints: this.servers.size,
           classificationNone: [...this.servers.values()].filter(row => row.classification.confidence === 'none').length,
@@ -318,7 +330,7 @@ export class Monitor {
           manifestSuppressed: rows.length - manifests.length, nameMirrorSuppressed: manifests.length - names.length,
           duplicateAliases: names.length - grouped.length, publicServers: grouped.length
         } },
-        refreshing: this.busy, degraded: this.state.discoveryPartial || this.state.livePartial || this.state.persistenceError } };
+        refreshing: this.busy, degraded: this.degraded(rows, stale) } };
   }
   schedule(kind) {
     if (this.stopped) return;

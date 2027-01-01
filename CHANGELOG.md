@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Report `degraded` only for outdated results or failed saves, not for every silent server or capped Steam list.
 - Hide servers whose player count moves by at most two players over 24 hours without emptying, except servers that declare several bots, with a visible count and a button to show them.
 - Recognize Navidad, Crăciun, Świąteczne/Świąteczny and Новогодний in server names.
 - Query seasonal maps and names before broad Steam regions, and stop counting a search without matches as a Steam failure.
