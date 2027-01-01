@@ -6,7 +6,7 @@ export const CURRENT_TERM_LIMIT = LEGACY_TERM_LIMIT + 3;
 const required = ['strong', 'weak', 'include', 'exclude'];
 const added = { strong: ['weihnachten'], related: ['santa', 'jinglebells'], weak: ['holiday', 'ice', 'frozen'] };
 
-const termKey = value => value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+export const termKey = value => value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
   .replace(/(^|[^\p{L}\p{N}])x[^\p{L}\p{N}]+mas(?=$|[^\p{L}\p{N}])/gu, '$1xmas')
   .replace(/[^\p{L}\p{N}]+/gu, ' ').trim() || value.trim().toLowerCase();
 

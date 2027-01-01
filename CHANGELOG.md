@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recognize Navidad, Crăciun, Świąteczne/Świąteczny and Новогодний in server names.
+- Query seasonal maps and names before broad Steam regions, and stop counting a search without matches as a Steam failure.
 - Wait briefly for player history before the first list so the player total and order do not jump.
 - Require 40 MiB of free space before a native update and report available space before and after deployment.
 
