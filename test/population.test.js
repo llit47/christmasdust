@@ -19,6 +19,13 @@ test('steady population needs enough measured hours and tolerates a brief restar
   assert.equal(steadyPopulation(undefined, server), false);
 });
 
+test('a count that moves by up to two players is flat and a wider range is not', () => {
+  const wave = top => flat(20).map((n, i) => n + (i % 2) * top);
+  assert.equal(steadyPopulation(wave(1), row('a', { players: 20 })), true);
+  assert.equal(steadyPopulation(wave(2), row('a', { players: 20 })), true);
+  assert.equal(steadyPopulation(wave(2.5), row('a', { players: 20 })), false);
+});
+
 test('changing, nearly empty and declared-bot populations are not flagged', () => {
   assert.equal(steadyPopulation(flat(0).map((_, i) => 10 + i % 5), row('a')), false);
   assert.equal(steadyPopulation(flat(2), row('a', { players: 2 })), false);
@@ -34,17 +41,22 @@ test('declared bots are bounded by players and missing values count as none', ()
   assert.equal(likelyPlayers(row('a'), true), 0);
 });
 
-test('ranking and filtering treat bot-only and flat servers alike without hiding them by default', () => {
+test('ranking and filtering treat bot-only and flat servers alike and hide only flat ones by default', () => {
   const rows = [row('flat', { players: 30 }), row('bots', { players: 20, bots: 20 }), row('empty', { players: 0 }),
     row('people', { players: 3, classification: { confidence: 'probable', score: 1 } }), row('full', { players: 32 })];
   const steadyIds = new Set(['flat']);
   assert.equal(rankServers(rows, { steadyIds })[0].id, 'people');
   assert.deepEqual(rankServers(rows, { steadyIds, sort: 'players' }).map(r => r.id), ['full', 'people', 'flat', 'bots', 'empty']);
   const ids = value => filterServers(rows, { ...filters, ...value }, new Set(), new Set(), steadyIds).map(r => r.id);
-  assert.equal(ids({}).length, 5);
+  assert.deepEqual(ids({}), ['bots', 'empty', 'people', 'full']);
+  assert.deepEqual(ids({ showFlat: true }), ['flat', 'bots', 'empty', 'people', 'full']);
   assert.deepEqual(ids({ hideBots: true }), ['empty', 'people', 'full']);
+  assert.deepEqual(ids({ hideBots: true, showFlat: true }), ['flat', 'empty', 'people', 'full']);
+  const saved = (hidden, value = {}) => filterServers(rows, { ...filters, ...value }, new Set(['flat']), hidden, steadyIds).map(r => r.id);
+  assert.ok(saved(new Set()).includes('flat'));
+  assert.deepEqual(saved(new Set(), { favorites: true }), ['flat']);
   // A flat server that is briefly at zero keeps its label, so the filter still hides it.
-  assert.deepEqual(filterServers([row('flat', { players: 0 })], { ...filters, hideBots: true }, new Set(), new Set(), steadyIds), []);
+  assert.deepEqual(filterServers([row('flat', { players: 0 })], filters, new Set(), new Set(), steadyIds), []);
 });
 
 test('Favorites keeps saved unavailable servers reachable but respects Hidden', () => {

@@ -230,6 +230,14 @@ input[type=checkbox] {
   color:var(--text);
   font-weight:600;
 }
+.flat-note {
+  margin:0 0 12px;
+  color:var(--muted);
+  font-size:13px;
+}
+.flat-note[hidden] {
+  display:none;
+}
 .notice {
   border-left:3px solid var(--gold);
   background:#e4c5810a;

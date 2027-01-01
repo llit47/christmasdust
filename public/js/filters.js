@@ -27,5 +27,7 @@ export function filterServers(servers, filters, favoriteIds, hiddenIds = new Set
     (!filters.slots || (row.status === 'online' && !row.stale && row.maxPlayers > row.players && !row.password)) &&
     (!filters.favorites || isFavorite(row, favoriteIds)) &&
     (!filters.hideEmpty || row.players !== 0) &&
-    (!filters.hideBots || (!steadyIds.has(row.id) && (row.players === 0 || likelyPlayers(row) > 0))));
+    (!filters.hideBots || row.players === 0 || likelyPlayers(row) > 0) &&
+    // Flat counts are hidden unless the visitor asks for them or saved the server.
+    (filters.showFlat || !steadyIds.has(row.id) || isFavorite(row, favoriteIds)));
 }

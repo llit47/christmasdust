@@ -13,10 +13,11 @@ const renderWhenFree = createDeferredRender(document, [$('servers'), $('hidden-s
 function onRatingChange() {
   if ($('sort').value === 'recommended') renderWhenFree();
 }
-let histories = {}; let historyWindow = null;
+let showFlat = false; let histories = {}; let historyWindow = null; let historyAt = 0;
 let snapshot = null; let location = null; let favoriteIds = new Set(); let loading = false; let toastTimer;
 let savedPreferences; let hiddenIds = new Set(); let choicesRestored = false; let lastSuccessAt = 0;
 const OUTAGE_MS = 180000; const FIRST_HISTORY_WAIT_MS = 1500;
+const FLAT_MAX_AGE_MS = 7200000;
 try { const saved = JSON.parse(localStorage.getItem('christmasdust.favorites') || '[]'); if (Array.isArray(saved)) favoriteIds = new Set(saved.filter(v => typeof v === 'string').slice(0, 5000)); } catch { /* Storage is optional. */ }
 try { savedPreferences = readPreferences(localStorage); hiddenIds = readHidden(localStorage); }
 catch { savedPreferences = readPreferences({ getItem: () => null }); }
@@ -88,10 +89,18 @@ function options(id, values, label) {
 }
 function render() {
   if (!snapshot) return;
-  const steadyIds = new Set(snapshot.servers.filter(row => steadyPopulation(histories[row.id], row)).map(row => row.id));
-  const rows = filterServers(snapshot.servers, { search: $('search').value, country: $('country').value,
+  // Charts may keep old history, but it must not keep hiding servers after refreshes stop.
+  const current = Date.now() - historyAt < FLAT_MAX_AGE_MS;
+  const steadyIds = new Set(snapshot.servers.filter(row => current && steadyPopulation(histories[row.id], row)).map(row => row.id));
+  const filters = { search: $('search').value, country: $('country').value,
     map: $('map').value, confidence: $('confidence').value, slots: $('slots').checked,
-    favorites: $('favorites').checked, hideEmpty: $('hide-empty').checked, hideBots: $('hide-bots').checked }, favoriteIds, hiddenIds, steadyIds);
+    favorites: $('favorites').checked, hideEmpty: $('hide-empty').checked, hideBots: $('hide-bots').checked };
+  const select = flat => filterServers(snapshot.servers, { ...filters, showFlat: flat }, favoriteIds, hiddenIds, steadyIds);
+  const rows = select(showFlat);
+  const flatCount = select(true).length - select(false).length;
+  $('flat-note').hidden = flatCount === 0;
+  $('flat-count').textContent = `${flatCount} ${flatCount === 1 ? 'server' : 'servers'} with a flat player count ${showFlat ? 'shown' : 'hidden'}.`;
+  $('toggle-flat').textContent = showFlat ? 'Hide' : 'Show';
   const sorted = rankServers(rows, { countryCode: snapshot.visitor.countryCode, location, sort: $('sort').value, favoriteIds, steadyIds });
   const people = sorted.filter(r => r.status === 'online' && !r.stale).reduce((sum, r) => sum + likelyPlayers(r, steadyIds.has(r.id)), 0);
   $('count').textContent = `${sorted.length} servers · about ${people} players (bots excluded)`;
@@ -147,6 +156,7 @@ async function poll() {
 }
 $('filters').addEventListener('submit', event => event.preventDefault());
 $('filters').addEventListener('input', () => { saveControls(); render(); });
+$('toggle-flat').addEventListener('click', () => { showFlat = !showFlat; render(); });
 $('reset').addEventListener('click', () => {
   for (const id of ['search', 'country', 'map', 'confidence']) $(id).value = '';
   for (const id of Object.keys(toggles)) $(id).checked = false;
@@ -170,7 +180,7 @@ $('locate').addEventListener('click', () => {
   }, () => { $('locate').disabled = false; $('location-status').textContent = 'Location was unavailable or declined. All server browsing and country filters still work.'; }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
 });
 const pollHistory = createHistoryPoller({ fetchHistory: fetch, isHidden: () => document.hidden,
-  onHistory: (next, window) => { histories = next; historyWindow = window; renderWhenFree(); } });
+  onHistory: (next, window) => { histories = next; historyWindow = window; historyAt = Date.now(); renderWhenFree(); } });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) { void poll(); void pollHistory(); }
 });

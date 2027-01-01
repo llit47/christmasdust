@@ -12,7 +12,7 @@ for (const match of source.matchAll(/^import \{ ([^}]+) \} from '([^']+)';$/gm))
 }
 const nodes = root => [root, ...root.children.flatMap(nodes)];
 
-async function fixture(sort = 'recommended', { initialSnapshot, favoriteIds = [], history, timers = () => {} } = {}) {
+async function fixture(sort = 'recommended', { initialSnapshot, favoriteIds = [], history, timers = () => {}, clock = Date } = {}) {
   const elements = new Map();
   const document = { hidden: false, listeners: {},
     addEventListener(name, callback) { this.listeners[name] = callback; },
@@ -47,7 +47,7 @@ async function fixture(sort = 'recommended', { initialSnapshot, favoriteIds = []
   let snapshot = initialSnapshot ?? { servers: rows, visitor: {}, meta: {}, version: 'test' };
   let fail = false, snapshotReads = 0, voteReads = 0, heldVote, releaseVote;
   runInNewContext(source.replace(/^import .*;\n/gm, ''), {
-    ...dependencies, document, navigator: {}, AbortSignal,
+    ...dependencies, document, navigator: {}, AbortSignal, Date: clock,
     localStorage: { getItem: key => key.endsWith('preferences') ? JSON.stringify({ sort }) : key.endsWith('favorites') ? JSON.stringify(favoriteIds) : null, setItem() {} },
     setInterval() {}, setTimeout: timers, clearTimeout() {},
     fetch: async path => {
@@ -202,8 +202,34 @@ test('the first list waits for history so flat servers never inflate the total',
   release({ ok: true, json: async () => ({ startAt: 0, bucketMs: 1800000,
     histories: { '8.8.8.8:27015': Array(48).fill(9) } }) });
   await delay(5);
+  const note = view.document.getElementById('flat-note'); const toggle = view.document.getElementById('toggle-flat');
+  assert.match(view.total(), /^1 servers · about 1 players/);
+  assert.deepEqual(view.order(), ['9.9.9.9:27015']);
+  assert.equal(note.hidden, false);
+  assert.equal(view.document.getElementById('flat-count').textContent, '1 server with a flat player count hidden.');
+  toggle.listeners.click();
   assert.match(view.total(), /^2 servers · about 1 players/);
   assert.deepEqual(view.order(), ['9.9.9.9:27015', '8.8.8.8:27015']);
+  assert.equal(toggle.textContent, 'Hide');
+  toggle.listeners.click();
+  assert.deepEqual(view.order(), ['9.9.9.9:27015']);
+});
+
+test('flat servers return once history has stopped refreshing for two hours', async () => {
+  let time = 1000000;
+  const clock = class extends Date { static now() { return time; } };
+  let reads = 0;
+  const history = { get ok() { return reads++ === 0; }, json: async () => ({ startAt: 0, bucketMs: 1800000,
+    histories: { '8.8.8.8:27015': Array(48).fill(9) } }) };
+  const snapshot = { servers: ['8.8.8.8:27015', '9.9.9.9:27015'].map(id => ({ id, name: id, map: 'de_xmas', players: 1,
+    maxPlayers: 32, status: 'online', stale: false, classification: { confidence: 'high', score: 12 } })), visitor: {}, meta: {}, version: 'test' };
+  const view = await fixture('recommended', { history, clock, initialSnapshot: snapshot });
+  assert.equal(view.list.children.length, 1);
+  time += 7199999; await view.poll(snapshot);
+  assert.equal(view.list.children.length, 1);
+  time += 1; await view.poll(snapshot);
+  assert.equal(view.list.children.length, 2);
+  assert.equal(view.document.getElementById('flat-note').hidden, true);
 });
 
 test('slow history delays the first list only until the bounded wait ends', async () => {
