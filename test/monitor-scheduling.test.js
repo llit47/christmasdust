@@ -98,3 +98,22 @@ test('Steam reports safe HTTP and timeout causes once per outage, never raw erro
   await discover();
   assert.equal(warnings.length, 2);
 });
+
+test('long failure series retry after fifteen minutes without counting skipped probes', async () => {
+  let now = 1000000;
+  const monitor = new Monitor({ rules, store, config: readConfig({}), now: () => now,
+    discover: async () => ({ servers: [candidate], successfulRequests: 1 }),
+    query: async () => { throw new Error('timeout'); } });
+  await monitor.init();
+  await monitor.run('discovery');
+  for (let i = 0; i < 6; i++) {
+    await monitor.run('live');
+    now += 300000;
+  }
+  await monitor.run('live');
+  assert.equal(monitor.coverage.live.queriedEndpoints, 0);
+  assert.equal(monitor.servers.get(candidate.id).misses, 6);
+  now += 600000;
+  await monitor.run('live');
+  assert.equal(monitor.servers.get(candidate.id).misses, 7);
+});

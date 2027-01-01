@@ -10,8 +10,9 @@ export function targetedTerms(rules, limit = 8) {
   return terms.filter((term, index) => !terms.slice(0, index).some(previous => term.startsWith(previous))).slice(0, limit);
 }
 // Public Steam Web API. Fixed origin; neither callers nor server metadata choose URLs.
-export function steamDiscovery(config, rules, fetcher = fetch) {
+export function steamDiscovery(config, rules, fetcher = fetch, log = console) {
   let mapCursor = 0; let nameCursor = 0; let winterCursor = 0;
+  let outageReported = false;
   return async () => {
     if (config.discoveryMode === 'seeds' || !config.steamKey) return { servers: [], disabled: true, partial: false, successfulRequests: 0 };
     const catalog = [...(rules.maps?.strong || []), ...(rules.maps?.probable || [])]
@@ -35,11 +36,17 @@ export function steamDiscovery(config, rules, fetcher = fetch) {
       ...maps.map(map => ({ filter: `\\appid\\10\\gamedir\\cstrike\\map\\${map}`, source: `map:${map}` })),
       ...[...new Set(selectedNames)].map(term => ({ filter: `\\appid\\10\\gamedir\\cstrike\\name_match\\*${term}*`, source: `name:${term}` }))
     ];
+    const failures = new Set();
     const results = await mapLimit(requests, 4, async ({ filter, source }) => {
       const url = new URL('https://api.steampowered.com/IGameServersService/GetServerList/v1/');
       url.search = new URLSearchParams({ key: config.steamKey, filter, limit: String(config.discoveryLimit) });
-      const response = await fetcher(url, { signal: AbortSignal.timeout(config.discoveryTimeout), redirect: 'error' });
-      if (!response.ok) throw new Error('Steam request failed');
+      const signal = AbortSignal.timeout(config.discoveryTimeout);
+      const response = await fetcher(url, { signal, redirect: 'error' });
+      if (!response.ok) {
+        if (Number.isInteger(response.status) && response.status >= 100 && response.status <= 599)
+          failures.add(`HTTP ${response.status}`);
+        throw new Error('Steam request failed');
+      }
       // Bound the decoded body, including responses without Content-Length.
       const chunks = []; let bytes = 0;
       for await (const chunk of response.body) {
@@ -61,6 +68,13 @@ export function steamDiscovery(config, rules, fetcher = fetch) {
       return { servers, truncated: rows.length >= config.discoveryLimit };
     });
     const good = results.filter(r => r.status === 'fulfilled').map(r => r.value);
+    // Never log upstream errors verbatim: fetch errors can contain the keyed URL.
+    if (results.some(r => r.status === 'rejected' && ['TimeoutError', 'AbortError'].includes(r.reason?.name)))
+      failures.add('timeout');
+    if (good.length !== results.length && !outageReported) {
+      log.warn(`Steam discovery: ${results.length - good.length}/${results.length} requests failed (${[...failures].join(', ') || 'request error'})`);
+    }
+    outageReported = good.length !== results.length;
     const merged = new Map();
     for (const row of good.flatMap(result => result.servers)) {
       const previous = merged.get(row.id);
