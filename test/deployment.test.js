@@ -20,6 +20,7 @@ async function transaction(t, failure = '', initialSnapshot = true, detectionByt
   await writeFile(join(dir, 'root/node/bin/node'), `#!/bin/bash
 if [[ $1 == -e && $2 == *fs.fsyncSync* ]]; then
   for path in "${'${@:3}'}"; do printf 'fsync:%s\n' "$path" >> "$DEPLOY_TEST_DIR/events"; done
+  if [[ $DEPLOY_TEST_FAILURE == restore-fsync && $3 == *.restore.* ]]; then exit 46; fi
   if [[ $DEPLOY_TEST_FAILURE == after-backup && -f $DEPLOY_TEST_BACKUP_PATH && $3 == "${'${DEPLOY_TEST_BACKUP_PATH%/*}'}" ]]; then exit 46; fi
 fi
 exec ${process.execPath} "$@"
@@ -61,6 +62,14 @@ exec ${process.execPath} "$@"
     systemctl: 'if [[ $1 == stop && $DEPLOY_TEST_FAILURE == config-changed && ! -e $DEPLOY_TEST_DIR/config-edit-done ]]; then printf \'\\n\' >> "$DEPLOY_TEST_DETECTION_PATH"; touch "$DEPLOY_TEST_DIR/config-edit-done"; fi\nif [[ $1 == start ]]; then revision=$(cat "$DEPLOY_TEST_DIR/root/current/REVISION"); if [[ $revision == old ]] && grep -q \'"version": 2\' "$DEPLOY_TEST_DETECTION_PATH"; then echo incompatible-old-config >> "$DEPLOY_TEST_DIR/events"; exit 42; fi; if [[ $revision == candidate ]]; then (cd "$DEPLOY_TEST_DIR/root/current" && "$DEPLOY_TEST_DIR/root/node/bin/node" --env-file="$DEPLOY_TEST_DIR/etc/christmasdust.env" --input-type=module -e \'import {readConfig} from "./src/config/index.js"; import {RatingsStore} from "./src/storage/ratings.js"; import {PlayerStatsStore} from "./src/storage/player-stats.js"; const config=readConfig(); new PlayerStatsStore(config.statsPath).close(); console.log("stats-path:"+config.statsPath); const path=config.ratingsPath; new RatingsStore(path).close(); console.log("ratings-path:"+path);\') >> "$DEPLOY_TEST_DIR/events"; echo changed > "$DEPLOY_TEST_DIR/lib/snapshot.json"; fi; fi\nexit 0',
     curl: 'revision=$(cat "$DEPLOY_TEST_DIR/root/current/REVISION"); if [[ $DEPLOY_TEST_FAILURE == health && $revision == candidate ]]; then exit 22; fi; if [[ $DEPLOY_TEST_FAILURE == revision && $revision == candidate ]]; then revision=wrong; fi; printf \'{"ready":true,"revision":"%s"}\\n\' "$revision"'
   };
+  if (['restore-fsync', 'rollback-health'].includes(failure)) {
+    mocks.curl = 'if [[ $DEPLOY_TEST_FAILURE == rollback-health ]]; then exit 22; fi\n' +
+      mocks.curl.replace('== health', '== restore-fsync');
+  }
+  if (['TERM', 'INT'].includes(failure)) {
+    mocks.systemctl += '\n';
+    mocks.systemctl = mocks.systemctl.replace('exit 0', `if [[ $1 == start && $revision == candidate ]]; then kill -${failure} "$PPID"; fi\nexit 0`);
+  }
   for (const [name, body] of Object.entries(mocks)) await writeFile(join(dir, 'bin', name), `#!/bin/bash\nset -eu\n${body}\n`, { mode: 0o755 });
   let script = await readFile(new URL('../scripts/christmasdust', import.meta.url), 'utf8');
   script = script.replaceAll('/opt/christmasdust', join(dir, 'root')).replaceAll('/etc/christmasdust', join(dir, 'etc'))
@@ -95,6 +104,24 @@ exec ${process.execPath} "$@"
     backupOwner: backup === null ? null : (await stat(backupPath)).uid,
     backupDirMode: backup === null ? null : (await stat(dirname(backupPath))).mode & 0o777, events };
 }
+for (const failure of ['restore-fsync', 'rollback-health']) test(`failed ${failure} preserves both transaction backups and reports paths`, async t => {
+  const state = await transaction(t, failure);
+  assert.notEqual(state.result.status, 0);
+  for (const [file, contents] of [['detection.json', legacyBytes], ['snapshot.json', 'previous-snapshot']]) {
+    const path = state.result.stderr.split('\n').find(line => line.endsWith('/' + file))?.split(' ').at(-1);
+    assert.ok(path?.startsWith(dirname(dirname(state.old))), state.result.stderr);
+    assert.equal(await readFile(path, 'utf8'), contents);
+    assert.equal((await stat(dirname(path))).mode & 0o777, 0o700);
+  }
+  assert.equal(state.backup, legacyBytes);
+});
+for (const [signal, status] of [['TERM', 143], ['INT', 130]]) test(`${signal} after startup rolls back and exits ${status}`, async t => {
+  const state = await transaction(t, signal);
+  assert.equal(state.result.status, status);
+  assert.equal(state.current, state.old);
+  assert.equal(state.detection, legacyBytes);
+  assert.equal(state.snapshot, 'previous-snapshot');
+});
 test('updater commits a prepared, healthy candidate', async t => {
   const { result, current, snapshot, old, detection, detectionMode } = await transaction(t);
   assert.equal(result.status, 0, result.stdout + result.stderr); assert.notEqual(current, old); assert.equal(snapshot.trim(), 'changed');
