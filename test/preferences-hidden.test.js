@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readPreferences, writePreferences, availableChoice, restoredSort, preferencesKey } from '../public/js/preferences.js';
+import { readPreferences, writePreferences, withSavedChoice, restoredSort, preferencesKey } from '../public/js/preferences.js';
 import { readHidden, writeHidden, hideServer, restoreServer, isHidden, hiddenEntries, hiddenKey } from '../public/js/hidden.js';
 import { filterServers } from '../public/js/filters.js';
 import { parseAddress } from '../src/utils/address.js';
@@ -37,13 +37,15 @@ test('hidden storage rejects the same non-public IPv4 endpoints as the backend',
 test('valid browser preferences restore with bounded fields and dynamic choices', () => {
   const store = storage();
   assert.equal(writePreferences(store, { search: 'xmas', country: 'PL', map: 'de_xmas', confidence: 'high',
-    sort: 'players', slots: true, hideEmpty: true, favorites: true }), true);
+    sort: 'players', slots: true, hideEmpty: true, hideBots: true, favorites: true }), true);
   assert.deepEqual(readPreferences(store), { search: 'xmas', country: 'PL', map: 'de_xmas',
-    confidence: 'high', sort: 'players', slots: true, hideEmpty: true, favorites: true });
-  assert.equal(availableChoice('PL', [['DE', 'Germany'], ['PL', 'Poland']]), 'PL');
-  assert.equal(availableChoice('de_xmas', [['de_xmas', 'de_xmas']]), 'de_xmas');
-  assert.equal(availableChoice('PL', [['DE', 'Germany']]), '');
-  assert.equal(availableChoice('de_xmas', [['de_dust2', 'de_dust2']]), '');
+    confidence: 'high', sort: 'players', slots: true, hideEmpty: true, hideBots: true, favorites: true });
+  const present = [['DE', 'Germany'], ['PL', 'Poland']];
+  assert.equal(withSavedChoice('PL', present), present);
+  assert.equal(withSavedChoice('', present), present);
+  assert.deepEqual(withSavedChoice('de_xmas', [['de_dust2', 'de_dust2']]),
+    [['de_dust2', 'de_dust2'], ['de_xmas', 'de_xmas (none right now)']]);
+  assert.deepEqual(withSavedChoice('PL', []), [['PL', 'PL (none right now)']]);
   assert.equal(restoredSort('proximity', null), 'recommended');
   assert.equal(restoredSort('proximity', { latitude: 1, longitude: 2 }), 'proximity');
 });

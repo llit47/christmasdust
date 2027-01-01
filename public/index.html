@@ -12,24 +12,25 @@
   <div class="snow" aria-hidden="true"></div>
   <header class="masthead"><a class="brand" href="/">✳ <span>Winter<span class="accent">Dust</span></span></a><span class="edition">COUNTER-STRIKE 1.6 <span> / </span> WINTER EDITION</span></header>
   <main>
-    <section class="hero"><div><p class="eyebrow">OLD MAPS. WARM MEMORIES. ONE MORE ROUND.</p><h1>A little snow.<br>A lot of <em>Counter-Strike.</em></h1><p class="intro">Find a Christmas server, bring your friends, and make yourself at home.</p></div><div class="winter-art" aria-hidden="true"><div class="moon"></div><div class="tree tree-one"></div><div class="tree tree-two"></div><span class="art-label">de_dust, but make it December.</span></div></section>
+    <section class="hero"><div><h1>A little snow. A lot of <em>Counter-Strike.</em></h1><p class="intro">Christmas and winter CS 1.6 servers, checked live.</p></div><div class="winter-art" aria-hidden="true"><div class="moon"></div><div class="tree tree-one"></div><div class="tree tree-two"></div></div></section>
     <section class="browser" aria-label="Winter server browser">
-      <p id="location-status" class="muted">Servers in your country rank higher when known. Precise location is optional and stays in your browser.</p>
       <form id="filters" class="filters" role="search">
         <label class="search">Search servers<input id="search" type="search" placeholder="Server name, map or IP…" maxlength="200"></label>
-        <label>Country<select id="country" aria-describedby="country-status" disabled><option value="">Countries unavailable</option></select><span id="country-status" class="filter-note">Checking server locations…</span></label>
-        <label>Map<select id="map"><option value="">All maps</option></select></label>
-        <label>Christmas confidence<select id="confidence"><option value="">All matches</option><option value="high">High confidence</option><option value="probable">Probable winter</option><option value="curated">Curated</option></select></label>
         <label>Sort by<select id="sort"><option value="recommended">Recommended</option><option value="players">Most players</option><option value="proximity">Nearest (use location)</option></select></label>
-        <button id="locate" class="button" type="button">◎ Use my location</button>
-        <div class="toggles"><label><input type="checkbox" id="slots"> Open slots only</label><label><input type="checkbox" id="hide-empty"> Hide empty servers</label><label><input type="checkbox" id="favorites"> ★ Favorites</label></div>
+        <button id="toggle-filters" class="button" type="button" aria-expanded="false" aria-controls="filters">Filters</button>
+        <label class="extra">Country<select id="country" aria-describedby="country-status" disabled><option value="">Countries unavailable</option></select><span id="country-status" class="filter-note">Checking server locations…</span></label>
+        <label class="extra">Map<select id="map"><option value="">All maps</option></select></label>
+        <label class="extra">Theme match<select id="confidence"><option value="">All matches</option><option value="high">Christmas</option><option value="probable">Probably winter</option><option value="curated">Curated</option></select></label>
+        <button id="locate" class="button extra" type="button">◎ Use my location</button>
+        <div class="toggles"><label><input type="checkbox" id="slots"> Open slots</label><label><input type="checkbox" id="hide-empty"> Hide empty</label><label><input type="checkbox" id="hide-bots"> Hide bots &amp; flat counts</label><label><input type="checkbox" id="favorites"> ★ Favorites</label><button id="reset" class="link" type="button" hidden>Reset filters</button></div>
+        <p id="location-status" class="muted extra">Servers in your country rank higher when known. Precise location is optional and stays in your browser.</p>
       </form>
       <div class="list-heading"><span id="count">Finding your next server…</span><span id="last-update">Updated — · refreshes every 30s</span></div>
       <p id="status" class="notice" role="status">Loading the latest server snapshot…</p>
       <div id="servers" tabindex="-1"></div>
       <details id="hidden-section" class="hidden-section"><summary id="hidden-summary">Hidden servers (0)</summary><div id="hidden-list" class="hidden-list"></div></details>
       <noscript><p class="notice">Enable JavaScript to browse servers. The read-only snapshot is also available at <a href="/api/servers">/api/servers</a>.</p></noscript>
-      <p class="fineprint">Christmas matches are based on server names and maps, or operator curation. Distance is approximate; your in-game ping can differ. Steam and Counter-Strike 1.6 are required to connect.</p>
+      <p class="fineprint">“Flat player count” means the reported number barely changed in 24 hours. It may be bots or a fixed number, but it is not proof. Christmas matches are based on server names and maps, or operator curation. Distance is approximate; your in-game ping can differ. Steam and Counter-Strike 1.6 are required to connect.</p>
     </section>
   </main>
   <footer><span>✳ WinterDust <span id="version"></span> · Made for one more round.</span><span>Location data, when enabled: <a href="https://www.maxmind.com">MaxMind GeoLite2</a>. Not affiliated with Valve.</span></footer>
