@@ -431,10 +431,13 @@ test('a successful non-seasonal pending response resets failures and follows exi
   assert.equal(monitor.servers.has(first.id), false);
 });
 
-test('pending endpoints also seen by Web API keep normal failure retention', async () => {
+test('pending endpoints also seen by Web API survive failures and retry after backoff', async () => {
   const { monitor } = await pendingFixture();
   monitor.add({ ...first, discoverySources: ['web-api', 'regional'] });
   for (let failures = 0; failures < 4; failures++) await monitor.run('live');
+  assert.equal(monitor.servers.get(first.id).misses, 3);
+  monitor.now = () => 1300000;
+  await monitor.run('live');
   assert.equal(monitor.servers.get(first.id).misses, 4);
   assert.equal(monitor.servers.get(first.id).lastSeenAt, null);
 });

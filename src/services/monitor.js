@@ -6,6 +6,12 @@ import { liveManifestFingerprint, establishManifests, filterMirroredManifests } 
 import { mapLimit } from '../utils/concurrency.js';
 import { parseAddress } from '../utils/address.js';
 const WINTER_NAME_LIMIT = 2;
+function dueForQuery(row, now) {
+  if (row.curated || row.lastSeenAt != null || row.misses < 3 || row.lastQueryAt == null) return true;
+  const delay = row.misses < 6 ? 300000 : 900000;
+  return now - row.lastQueryAt >= delay;
+}
+
 export class Monitor {
   constructor({ config, rules, discover, query, geoip = () => ({}), store, stats, now = Date.now, log = console }) {
     Object.assign(this, { config, rules, discover, query, geoip, store, stats, now, log });
@@ -218,7 +224,8 @@ export class Monitor {
           else counters.candidatesDropped++;
         }
       } else {
-        const rows = [...this.servers.values()].filter(row => !ids || ids.includes(row.id));
+        const now = this.now();
+        const rows = [...this.servers.values()].filter(row => ids ? ids.includes(row.id) : dueForQuery(row, now));
         const samples = [];
         const results = await mapLimit(rows, this.config.concurrency, async row => {
           const raw = await this.query(row);
@@ -283,7 +290,10 @@ export class Monitor {
     } catch {
       this.state[kind === 'discovery' ? 'discoveryPartial' : 'livePartial'] = true;
       this.log.warn(`${kind} refresh failed; retaining previous data`);
-    } finally { this.busy = null; }
+    } finally {
+      this.busy = null;
+      this.runPending();
+    }
     return true;
   }
   snapshot() {
@@ -306,22 +316,35 @@ export class Monitor {
         } },
         refreshing: this.busy, degraded: this.state.discoveryPartial || this.state.livePartial || this.state.persistenceError } };
   }
+  schedule(kind) {
+    if (this.stopped) return;
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      this.pending.add(kind);
+      this.runPending();
+    }, kind === 'discovery' ? this.config.discoveryInterval : this.config.liveInterval);
+    this.timers.add(timer);
+  }
+  runPending() {
+    if (this.busy || this.stopped || !this.pending?.size) return;
+    // Each timer is rearmed only after completion. A due job keeps its place
+    // while the other job runs, including during a manual refresh.
+    const kind = this.pending.values().next().value;
+    this.pending.delete(kind);
+    void this.run(kind).then(() => this.schedule(kind));
+  }
   start() {
     this.timers = new Set();
-    const schedule = (kind, delay) => {
-      if (this.stopped) return;
-      const timer = setTimeout(async () => {
-        this.timers.delete(timer);
-        await this.run(kind);
-        schedule(kind, delay);
-      }, delay);
-      this.timers.add(timer);
-    };
+    this.pending = new Set();
     // Initial live query follows discovery, including when Steam fails.
     this.initial = this.run('discovery').then(() => this.run('live')).then(() => {
-      schedule('discovery', this.config.discoveryInterval);
-      schedule('live', this.config.liveInterval);
+      this.schedule('discovery');
+      this.schedule('live');
     });
   }
-  stop() { this.stopped = true; for (const timer of this.timers || []) clearTimeout(timer); }
+  stop() {
+    this.stopped = true;
+    this.pending?.clear();
+    for (const timer of this.timers || []) clearTimeout(timer);
+  }
 }
