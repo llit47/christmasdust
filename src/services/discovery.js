@@ -3,7 +3,7 @@ import { parseAddress } from '../utils/address.js';
 import { metadata, cleanText } from '../domain/server.js';
 // Restrict upstream filter operands to simple ASCII words/map IDs. They are
 // configuration-derived, never taken from a public request or server response.
-export function targetedTerms(rules, limit = 8) {
+export function targetedTerms(rules, limit = 12) {
   const terms = [...new Set([...(rules.strong || []), ...(rules.related || [])]
     .map(term => term.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().trim())
     .filter(term => /^[a-z0-9]{4,32}$/.test(term)))];
@@ -31,10 +31,12 @@ export function steamDiscovery(config, rules, fetcher = fetch, log = console) {
     nameCursor = names.length ? (nameCursor + selectedNames.length) % names.length : 0;
     if (winterTerms.length) selectedNames.push(winterTerms[winterCursor++ % winterTerms.length]);
     winterCursor %= Math.max(1, winterTerms.length);
+    // Ask the small seasonal questions first. Steam returned empty bodies even for
+    // "christmas" right after the broad regional lists (about 40,000 rows).
     const requests = [
-      ...Array.from({ length: 8 }, (_, region) => ({ filter: `\\appid\\10\\gamedir\\cstrike\\region\\${region}`, source: 'regional' })),
       ...maps.map(map => ({ filter: `\\appid\\10\\gamedir\\cstrike\\map\\${map}`, source: `map:${map}` })),
-      ...[...new Set(selectedNames)].map(term => ({ filter: `\\appid\\10\\gamedir\\cstrike\\name_match\\*${term}*`, source: `name:${term}` }))
+      ...[...new Set(selectedNames)].map(term => ({ filter: `\\appid\\10\\gamedir\\cstrike\\name_match\\*${term}*`, source: `name:${term}` })),
+      ...Array.from({ length: 8 }, (_, region) => ({ filter: `\\appid\\10\\gamedir\\cstrike\\region\\${region}`, source: 'regional' }))
     ];
     const failures = new Set();
     const results = await mapLimit(requests, 4, async ({ filter, source }) => {
@@ -54,7 +56,11 @@ export function steamDiscovery(config, rules, fetcher = fetch, log = console) {
         if (bytes > 16000000) throw new Error('Steam response too large');
         chunks.push(Buffer.from(chunk));
       }
-      const rows = JSON.parse(Buffer.concat(chunks).toString('utf8'))?.response?.servers;
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))?.response;
+      // Steam omits "servers" when nothing matches. That is normal for one map or
+      // word, but a whole region is never empty.
+      const noMatch = source !== 'regional' && body && typeof body === 'object' && !Array.isArray(body) && body.servers === undefined;
+      const rows = noMatch ? [] : body?.servers;
       if (!Array.isArray(rows)) throw new Error('Invalid Steam response');
       const servers = [];
       for (const raw of rows.slice(0, config.discoveryLimit)) {

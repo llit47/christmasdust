@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { resolve } from 'node:path';
 import { parseAddress } from '../utils/address.js';
-import { migrateDetection } from './detection.js';
+import { migrateDetection, termKey } from './detection.js';
 export function readConfig(env = process.env) {
   const number = (key, fallback, min, max) => {
     const raw = env[key] ?? String(fallback);
@@ -42,6 +42,9 @@ export function readConfig(env = process.env) {
     throw new Error('SNAPSHOT_PATH, RATINGS_PATH and STATS_PATH must be distinct');
   return cfg;
 }
+// Vetted seasonal words observed in live CS 1.6 server names. They ship with the
+// application so existing operator configuration files need no migration.
+const SEASONAL_TERMS = ['navidad', 'craciun', 'swiateczne', 'swiateczny', 'новогодний'];
 export async function loadDetection(path, mapPath = new URL('../../config/christmas-maps.json', import.meta.url)) {
   const { config: value } = migrateDetection(JSON.parse(await readFile(path, 'utf8')));
   const catalog = JSON.parse(await readFile(mapPath, 'utf8'));
@@ -54,6 +57,9 @@ export async function loadDetection(path, mapPath = new URL('../../config/christ
       names.add(name); return false;
     })) throw new Error(`Invalid Christmas map catalog ${kind}`);
   }
-  return { ...value, related: value.related ?? [], maps: { strong: new Set(catalog.strong), probable: new Set(catalog.probable) },
+  const related = value.related ?? [];
+  const configured = new Set([...value.strong, ...related, ...value.weak].map(termKey));
+  const strong = [...value.strong, ...SEASONAL_TERMS.filter(term => !configured.has(termKey(term)))];
+  return { ...value, strong, related, maps: { strong: new Set(catalog.strong), probable: new Set(catalog.probable) },
     include: value.include.map(parseAddress), exclude: new Set(value.exclude.map(v => parseAddress(v).id)) };
 }

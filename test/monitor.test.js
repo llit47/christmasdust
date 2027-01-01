@@ -346,7 +346,7 @@ test('disabled and truncated discovery are explicit', async () => {
 test('targeted term selection reuses safe configured terms with a fixed request cap', () => {
   assert.deepEqual(targetedTerms({ strong: ['Xmas', 'Święta', 'xmas', 'winter\\region\\0', '*'], related: ['santa'], weak: ['snow', 'snowy'] }), ['xmas', 'swieta', 'santa']);
   assert.deepEqual(targetedTerms(rules, 5), ['christmas', 'xmas', 'noel', 'weihnacht', 'swieta']);
-  assert.equal(targetedTerms({ strong: Array.from({ length: 20 }, (_, i) => `term${i}`), weak: [] }).length, 8);
+  assert.equal(targetedTerms({ strong: Array.from({ length: 20 }, (_, i) => `term${i}x`), weak: [] }).length, 12);
 });
 test('broad and targeted discovery merge safely despite a targeted failure', async () => {
   const config = readConfig({ STEAM_API_KEY: 'a'.repeat(32) });
@@ -416,7 +416,7 @@ test('exact Christmas map search finds a generic hostname and merges duplicate s
   });
   const result = await discover();
   assert.equal(result.servers.length, 1);
-  assert.deepEqual(result.servers[0].discoverySources, ['regional', 'map:de_dust2_xmas']);
+  assert.deepEqual(result.servers[0].discoverySources, ['map:de_dust2_xmas', 'regional']);
   assert.ok(filters.includes('\\appid\\10\\gamedir\\cstrike\\map\\de_dust2_xmas'));
   assert.equal(filters.length, 33);
   const { monitor } = fixture({ discover });
