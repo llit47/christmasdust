@@ -26,12 +26,24 @@ test('a count that moves by up to two players is flat and a wider range is not',
   assert.equal(steadyPopulation(wave(2.5), row('a', { players: 20 })), false);
 });
 
-test('changing, nearly empty and declared-bot populations are not flagged', () => {
+test('one or two constant players are flat unless the server empties during the day', () => {
+  const small = row('a', { players: 2 });
+  assert.equal(steadyPopulation(flat(2).map((n, i) => i % 9 ? n : 2.2), small), true);
+  assert.equal(steadyPopulation(flat(1), row('a', { players: 1 })), true);
+  // A small real server: one or two people by day, nobody for a few hours at night.
+  assert.equal(steadyPopulation(flat(2).map((n, i) => i < 6 ? 0 : n - i % 2), small), false);
+});
+
+test('bots that fill empty slots do not make a real population flat', () => {
+  // Observed: the total stays at 14 while declared bots move between 10 and 12.
+  for (const bots of [10, 12]) assert.equal(steadyPopulation(flat(14), row('a', { players: 14, bots })), false);
+  assert.equal(steadyPopulation(flat(10), row('a', { players: 10, bots: 1 })), true);
+});
+
+test('changing, empty and declared-bot populations are not flagged', () => {
   assert.equal(steadyPopulation(flat(0).map((_, i) => 10 + i % 5), row('a')), false);
-  assert.equal(steadyPopulation(flat(2), row('a', { players: 2 })), false);
   assert.equal(steadyPopulation(flat(0), row('a', { players: 0 })), false);
   assert.equal(steadyPopulation(flat(10), row('a', { bots: 10 })), false);
-  assert.equal(steadyPopulation(flat(20), row('a', { players: 20, bots: 10 })), true);
 });
 
 test('declared bots are bounded by players and missing values count as none', () => {

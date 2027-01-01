@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Hide servers whose undeclared player count moves by at most two players over 24 hours, with a visible count and a button to show them.
+- Hide servers whose player count moves by at most two players over 24 hours without emptying, except servers that declare several bots, with a visible count and a button to show them.
 - Recognize Navidad, Crăciun, Świąteczne/Świąteczny and Новогодний in server names.
 - Query seasonal maps and names before broad Steam regions, and stop counting a search without matches as a Steam failure.
 - Wait briefly for player history before the first list so the player total and order do not jump.
