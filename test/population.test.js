@@ -43,6 +43,8 @@ test('ranking and filtering treat bot-only and flat servers alike without hiding
   const ids = value => filterServers(rows, { ...filters, ...value }, new Set(), new Set(), steadyIds).map(r => r.id);
   assert.equal(ids({}).length, 5);
   assert.deepEqual(ids({ hideBots: true }), ['empty', 'people', 'full']);
+  // A flat server that is briefly at zero keeps its label, so the filter still hides it.
+  assert.deepEqual(filterServers([row('flat', { players: 0 })], { ...filters, hideBots: true }, new Set(), new Set(), steadyIds), []);
 });
 
 test('Favorites keeps saved unavailable servers reachable but respects Hidden', () => {

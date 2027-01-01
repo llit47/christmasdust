@@ -27,5 +27,5 @@ export function filterServers(servers, filters, favoriteIds, hiddenIds = new Set
     (!filters.slots || (row.status === 'online' && !row.stale && row.maxPlayers > row.players && !row.password)) &&
     (!filters.favorites || isFavorite(row, favoriteIds)) &&
     (!filters.hideEmpty || row.players !== 0) &&
-    (!filters.hideBots || row.players === 0 || likelyPlayers(row, steadyIds.has(row.id)) > 0));
+    (!filters.hideBots || (!steadyIds.has(row.id) && (row.players === 0 || likelyPlayers(row) > 0))));
 }
