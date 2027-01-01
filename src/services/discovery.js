@@ -1,4 +1,3 @@
-import { mapLimit } from '../utils/concurrency.js';
 import { parseAddress } from '../utils/address.js';
 import { metadata, cleanText } from '../domain/server.js';
 // Restrict upstream filter operands to simple ASCII words/map IDs. They are
@@ -9,9 +8,13 @@ export function targetedTerms(rules, limit = 12) {
     .filter(term => /^[a-z0-9]{4,32}$/.test(term)))];
   return terms.filter((term, index) => !terms.slice(0, index).some(previous => term.startsWith(previous))).slice(0, limit);
 }
+// Measured 2027-01-01: four requests at a time made Steam answer with silent empty lists
+// (7 of 8 regions, some maps); one at a time with this pause returned every list.
+export const STEAM_PAUSE_MS = 1500;
+const MAX_CONSECUTIVE_FAILURES = 4;
 // Public Steam Web API. Fixed origin; neither callers nor server metadata choose URLs.
-export function steamDiscovery(config, rules, fetcher = fetch, log = console) {
-  let mapCursor = 0; let nameCursor = 0; let winterCursor = 0;
+export function steamDiscovery(config, rules, fetcher = fetch, log = console, pauseMs = 0) {
+  let regionCursor = 0; let mapCursor = 0; let nameCursor = 0; let winterCursor = 0;
   let outageReported = false;
   return async () => {
     if (config.discoveryMode === 'seeds' || !config.steamKey) return { servers: [], disabled: true, partial: false, successfulRequests: 0 };
@@ -31,15 +34,16 @@ export function steamDiscovery(config, rules, fetcher = fetch, log = console) {
     nameCursor = names.length ? (nameCursor + selectedNames.length) % names.length : 0;
     if (winterTerms.length) selectedNames.push(winterTerms[winterCursor++ % winterTerms.length]);
     winterCursor %= Math.max(1, winterTerms.length);
-    // Ask the small seasonal questions first. Steam returned empty bodies even for
-    // "christmas" right after the broad regional lists (about 40,000 rows).
+    // Most useful first. All eight regions together (40,000 rows) held no seasonal
+    // server that names and maps had missed, so one rotating region is enough.
+    const region = regionCursor; regionCursor = (regionCursor + 1) % 8;
     const requests = [
-      ...maps.map(map => ({ filter: `\\appid\\10\\gamedir\\cstrike\\map\\${map}`, source: `map:${map}` })),
       ...[...new Set(selectedNames)].map(term => ({ filter: `\\appid\\10\\gamedir\\cstrike\\name_match\\*${term}*`, source: `name:${term}` })),
-      ...Array.from({ length: 8 }, (_, region) => ({ filter: `\\appid\\10\\gamedir\\cstrike\\region\\${region}`, source: 'regional' }))
+      ...maps.map(map => ({ filter: `\\appid\\10\\gamedir\\cstrike\\map\\${map}`, source: `map:${map}` })),
+      { filter: `\\appid\\10\\gamedir\\cstrike\\region\\${region}`, source: 'regional' }
     ];
     const failures = new Set();
-    const results = await mapLimit(requests, 4, async ({ filter, source }) => {
+    const ask = async ({ filter, source }) => {
       const url = new URL('https://api.steampowered.com/IGameServersService/GetServerList/v1/');
       url.search = new URLSearchParams({ key: config.steamKey, filter, limit: String(config.discoveryLimit) });
       const signal = AbortSignal.timeout(config.discoveryTimeout);
@@ -72,7 +76,16 @@ export function steamDiscovery(config, rules, fetcher = fetch, log = console) {
         } catch { /* reject non-public/invalid endpoints */ }
       }
       return { servers, truncated: rows.length >= config.discoveryLimit };
-    });
+    };
+    const results = []; let consecutive = 0;
+    for (const request of requests) {
+      // During an outage stop early; unasked requests count as failed.
+      if (consecutive >= MAX_CONSECUTIVE_FAILURES) { results.push({ status: 'rejected' }); continue; }
+      // An unreferenced pause never keeps a stopping process alive.
+      if (results.length && pauseMs) await new Promise(resolve => setTimeout(resolve, pauseMs).unref());
+      try { results.push({ status: 'fulfilled', value: await ask(request) }); consecutive = 0; }
+      catch (reason) { results.push({ status: 'rejected', reason }); consecutive++; }
+    }
     const good = results.filter(r => r.status === 'fulfilled').map(r => r.value);
     // Never log upstream errors verbatim: fetch errors can contain the keyed URL.
     if (results.some(r => r.status === 'rejected' && ['TimeoutError', 'AbortError'].includes(r.reason?.name)))

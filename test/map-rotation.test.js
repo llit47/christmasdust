@@ -82,7 +82,7 @@ test('regional LEGION-CS stays classified and publicly visible through the compl
   }
 });
 
-test('new rotation maps enter exact-map discovery within the existing request and concurrency budgets', async () => {
+test('new rotation maps enter exact-map discovery within the request budget, one request at a time', async () => {
   const config = readConfig({ STEAM_API_KEY: 'a'.repeat(32) });
   const catalog = [...rules.maps.strong, ...rules.maps.probable];
   const seen = new Set();
@@ -99,14 +99,14 @@ test('new rotation maps enter exact-map discovery within the existing request an
     filters = [];
     const result = await discover();
     assert.equal(result.partial, false);
-    assert.equal(result.successfulRequests, 33);
-    assert.equal(filters.length, 33);
-    assert.equal(filters.filter(filter => filter.includes('\\region\\')).length, 8);
+    assert.equal(result.successfulRequests, 26);
+    assert.equal(filters.length, 26);
+    assert.equal(filters.filter(filter => filter.includes('\\region\\')).length, 1);
     assert.equal(filters.filter(filter => filter.includes('\\name_match\\')).length, 5);
     const maps = filters.filter(filter => filter.includes('\\map\\')).map(filter => filter.split('\\map\\')[1]);
     assert.deepEqual(maps, Array.from({ length: 20 }, (_, index) => catalog[(pass * 20 + index) % catalog.length]));
     for (const map of maps) seen.add(map);
   }
-  assert.equal(peak, 4);
+  assert.equal(peak, 1);
   for (const map of [...newStrong, ...newProbable]) assert.ok(seen.has(map), map);
 });

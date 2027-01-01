@@ -2,10 +2,12 @@
 
 ## Unreleased
 
+- Ask Steam one question at a time beside live refreshes, because bursts returned silent empty lists, and query one rotating region per cycle.
+- Refresh restored servers immediately after a restart.
 - Report `degraded` only for outdated results or failed saves, not for every silent server or capped Steam list.
 - Hide servers whose player count moves by at most two players over 24 hours without emptying, except servers that declare several bots, with a visible count and a button to show them.
 - Recognize Navidad, Crăciun, Świąteczne/Świąteczny and Новогодний in server names.
-- Query seasonal maps and names before broad Steam regions, and stop counting a search without matches as a Steam failure.
+- Query seasonal names and maps before broad Steam regions, and stop counting a search without matches as a Steam failure.
 - Wait briefly for player history before the first list so the player total and order do not jump.
 - Require 40 MiB of free space before a native update and report available space before and after deployment.
 

@@ -1,9 +1,9 @@
-import { steamDiscovery } from './discovery.js';
+import { steamDiscovery, STEAM_PAUSE_MS } from './discovery.js';
 import { parseAddress } from '../utils/address.js';
 
 // Keep the adapter boundary for endpoint validation, provenance and coverage.
 // Legacy Master UDP is isolated from runtime discovery, including auto mode.
-export function combinedDiscovery(config, rules, { web = steamDiscovery(config, rules) } = {}) {
+export function combinedDiscovery(config, rules, { web = steamDiscovery(config, rules, fetch, console, STEAM_PAUSE_MS) } = {}) {
   return async () => {
     let source;
     try { source = await web(); }

@@ -198,13 +198,19 @@ export class Monitor {
       this.servers.delete(row.id);
     }
   }
+  // Steam is asked slowly, so a scheduled collection runs beside live refreshes.
+  // Only applying its result takes a coordinator turn. Callers share one collection.
+  collect() {
+    this.collecting ??= Promise.resolve().then(() => this.discover());
+    return this.collecting;
+  }
   async run(kind, ids) {
     if (this.busy || this.stopped) return false;
     this.busy = kind;
     try {
       this.prune();
       if (kind === 'discovery') {
-        const result = await this.discover();
+        const result = await this.collect().finally(() => { this.collecting = null; });
         this.state.discoveryDisabled = result.disabled;
         this.state.discoveryPartial = result.partial || (!result.disabled && !result.successfulRequests && !result.samplingSkipped);
         if (result.successfulRequests) this.state.lastDiscoveryAt = this.now();
@@ -336,8 +342,10 @@ export class Monitor {
     if (this.stopped) return;
     const timer = setTimeout(() => {
       this.timers.delete(timer);
-      this.pending.add(kind);
-      this.runPending();
+      const due = () => { this.pending.add(kind); this.runPending(); };
+      // run() reports a failed collection; here it only has to be finished.
+      if (kind === 'discovery') void this.collect().then(due, due);
+      else due();
     }, kind === 'discovery' ? this.config.discoveryInterval : this.config.liveInterval);
     this.timers.add(timer);
   }
@@ -352,8 +360,8 @@ export class Monitor {
   start() {
     this.timers = new Set();
     this.pending = new Set();
-    // Initial live query follows discovery, including when Steam fails.
-    this.initial = this.run('discovery').then(() => this.run('live')).then(() => {
+    // Restored servers are refreshed at once; new ones follow discovery, even when Steam fails.
+    this.initial = (this.servers.size ? this.run('live') : Promise.resolve()).then(() => this.run('discovery')).then(() => this.run('live')).then(() => {
       this.schedule('discovery');
       this.schedule('live');
     });

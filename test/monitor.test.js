@@ -8,7 +8,7 @@ import { Monitor } from '../src/services/monitor.js';
 import { PlayerStatsStore, SAMPLE_MS } from '../src/storage/player-stats.js';
 import { SnapshotStore } from '../src/storage/snapshot.js';
 import { parseAddress } from '../src/utils/address.js';
-import { steamDiscovery, targetedTerms } from '../src/services/discovery.js';
+import { STEAM_PAUSE_MS, steamDiscovery, targetedTerms } from '../src/services/discovery.js';
 import { gameQuery } from '../src/services/query.js';
 const rules = await loadDetection(new URL('../config/detection.json', import.meta.url));
 const a = { ...parseAddress('8.8.8.8:27015'), name: 'Christmas A' };
@@ -318,15 +318,18 @@ test('persistence failure preserves in-memory snapshot and exposes degraded heal
   await monitor.init(); await monitor.run('discovery'); await monitor.run('live');
   assert.equal(monitor.snapshot().servers.length, 2); assert.equal(monitor.snapshot().meta.persistenceError, true);
 });
-test('regional upstream failure preserves successful discovery and deduplicates', async () => {
-  const config = readConfig({ STEAM_API_KEY: 'a'.repeat(32) }); const urls = [];
+test('regions rotate one per cycle, survive a failure and keep only public AppID 10 servers', async () => {
+  const config = readConfig({ STEAM_API_KEY: 'a'.repeat(32) }); const regions = [];
   const discover = steamDiscovery(config, { strong: [], weak: [] }, async url => {
-    urls.push(url); const region = url.searchParams.get('filter').slice(-1);
+    const filter = url.searchParams.get('filter'); assert.ok(filter.includes('\\appid\\10'));
+    const region = filter.slice(-1); regions.push(region);
     if (region === '1') throw Error('Steam unavailable');
     return new Response(JSON.stringify({ response: { servers: [{ addr: a.id, appid: 10, name: 'Christmas', gamedir: 'cstrike' }, { addr: '127.0.0.1:80', appid: 10 }, { addr: b.id, appid: 730 }] } }));
-  });
-  const result = await discover(); assert.equal(result.servers.length, 1); assert.equal(result.partial, true); assert.equal(result.successfulRequests, 7);
-  assert.equal(urls.length, 8); assert.ok(urls.every(url => url.searchParams.get('filter').includes('\\appid\\10')));
+  }, { warn() {} });
+  const results = []; for (let cycle = 0; cycle < 9; cycle++) results.push(await discover());
+  assert.deepEqual(regions, ['0', '1', '2', '3', '4', '5', '6', '7', '0']);
+  assert.deepEqual(results.map(result => result.servers.length), [1, 0, 1, 1, 1, 1, 1, 1, 1]);
+  assert.equal(results[1].partial, true); assert.equal(results[2].partial, false);
 });
 test('Steam gametype alone creates a monitored Christmas candidate', async () => {
   const config = readConfig({ STEAM_API_KEY: 'a'.repeat(32) });
@@ -371,55 +374,44 @@ test('broad and targeted discovery merge safely despite a targeted failure', asy
   assert.deepEqual(result.servers.map(row => row.id).sort(), [a.id, niche.id].sort());
   assert.equal(result.servers.find(row => row.id === a.id).tags, 'xmas,secure');
   assert.equal(result.servers.find(row => row.id === niche.id).maxPlayers, 32);
-  assert.equal(result.partial, true); assert.equal(result.successfulRequests, 10);
-  assert.equal(filters.length, 11); assert.equal(peak, 4);
+  assert.equal(result.partial, true); assert.equal(result.successfulRequests, 3);
+  assert.equal(filters.length, 4); assert.equal(peak, 1);
   assert.ok(filters.every(filter => filter.startsWith('\\appid\\10\\gamedir\\cstrike\\')));
   assert.deepEqual(filters.filter(filter => filter.includes('name_match')).sort(),
     ['xmas', 'santa', 'snow'].map(term => `\\appid\\10\\gamedir\\cstrike\\name_match\\*${term}*`).sort());
 });
-test('default discovery fits below the stale threshold with four concurrent requests', async () => {
+test('a Steam outage stops the cycle after four consecutive failures, within the stale threshold', async () => {
   const config = readConfig({ STEAM_API_KEY: 'a'.repeat(32) });
-  const filters = []; const pending = []; const batches = [];
-  const discover = steamDiscovery(config, rules, url => {
-    filters.push(url.searchParams.get('filter'));
-    return new Promise((resolve, reject) => pending.push(reject));
-  });
-  const resultPromise = discover();
-  // Release one full timeout wave at a time without waiting 15 real seconds.
-  let completed = 0;
-  while (completed < 33) {
-    await new Promise(resolve => setImmediate(resolve));
-    const batch = pending.splice(0);
-    assert.ok(batch.length > 0 && batch.length <= 4);
-    batches.push(batch.length); completed += batch.length;
-    batch.forEach(reject => reject(new Error('simulated request timeout')));
-  }
-  const result = await resultPromise;
-  assert.deepEqual(batches, [4, 4, 4, 4, 4, 4, 4, 4, 1]);
-  assert.equal(filters.length, 33);
-  assert.equal(filters.filter(filter => filter.includes('\\map\\')).length, 20);
-  assert.equal(filters.filter(filter => filter.includes('\\name_match\\')).length, 5);
-  assert.equal(config.discoveryTimeout, 15000);
-  assert.equal(batches.length * config.discoveryTimeout, 135000);
-  assert.equal(config.staleAfter, 180000);
-  assert.ok(batches.length * config.discoveryTimeout < config.staleAfter);
+  let asked = 0;
+  const result = await steamDiscovery(config, rules, async () => { asked++; throw new Error('simulated request timeout'); }, { warn() {} })();
+  assert.equal(asked, 4);
   assert.equal(result.partial, true); assert.equal(result.successfulRequests, 0);
+  assert.ok(4 * (config.discoveryTimeout + STEAM_PAUSE_MS) < config.staleAfter);
+});
+test('scattered failures do not stop the cycle', async () => {
+  const config = readConfig({ STEAM_API_KEY: 'a'.repeat(32) });
+  let asked = 0;
+  const result = await steamDiscovery(config, rules, async () => {
+    if (++asked % 4) throw new Error('simulated request failure');
+    return Response.json({ response: { servers: [] } });
+  }, { warn() {} })();
+  assert.equal(asked, 26); assert.equal(result.successfulRequests, 6);
 });
 test('exact Christmas map search finds a generic hostname and merges duplicate sources', async () => {
   const config = readConfig({ STEAM_API_KEY: 'a'.repeat(32) });
   const filters = [];
-  const discover = steamDiscovery(config, rules, async url => {
+  const discovery = () => steamDiscovery(config, rules, async url => {
     const filter = url.searchParams.get('filter'); filters.push(filter);
     const rows = filter.endsWith('region\\0') || filter.endsWith('map\\de_dust2_xmas')
       ? [{ addr: a.id, appid: 10, gamedir: 'cstrike', name: 'Public CS Server #4', map: 'de_dust2_xmas' }] : [];
     return new Response(JSON.stringify({ response: { servers: rows } }));
   });
-  const result = await discover();
+  const result = await discovery()();
   assert.equal(result.servers.length, 1);
   assert.deepEqual(result.servers[0].discoverySources, ['map:de_dust2_xmas', 'regional']);
   assert.ok(filters.includes('\\appid\\10\\gamedir\\cstrike\\map\\de_dust2_xmas'));
-  assert.equal(filters.length, 33);
-  const { monitor } = fixture({ discover });
+  assert.equal(filters.length, 26);
+  const { monitor } = fixture({ discover: discovery() });
   await monitor.init(); await monitor.run('discovery');
   assert.equal(monitor.snapshot().servers.length, 1);
   assert.equal(monitor.snapshot().servers[0].classification.confidence, 'high');
@@ -442,9 +434,9 @@ test('exact map discovery rotates across the full catalog with bounded requests 
     assert.deepEqual(maps, Array.from({ length: 20 }, (_, index) => catalog[(run * 20 + index) % catalog.length]));
     assert.equal(new Set(maps).size, 20);
     maps.forEach(map => covered.add(map));
-    assert.equal(filters.filter(filter => filter.includes('\\region\\')).length, 8);
+    assert.equal(filters.filter(filter => filter.includes('\\region\\')).length, 1);
     assert.equal(filters.filter(filter => filter.includes('\\name_match\\')).length, 5);
-    assert.equal(filters.length, 33);
+    assert.equal(filters.length, 26);
     assert.equal(result.partial, maps.includes(catalog[0]));
   }
   assert.deepEqual(covered, new Set(catalog));
@@ -459,7 +451,7 @@ test('small map catalogs query each safe map once and retain at most five safe n
     return new Response(JSON.stringify({ response: { servers: [] } }));
   });
   await discover(); await discover();
-  assert.equal(filters.length, 30);
+  assert.equal(filters.length, 16);
   assert.deepEqual(filters.filter(filter => filter.includes('\\map\\')).map(filter => filter.split('\\map\\')[1]),
     ['de_christmas', 'de_aztec_hivers', 'de_christmas', 'de_aztec_hivers']);
   assert.ok(filters.every(filter => !filter.includes('unsafe')));
@@ -474,7 +466,7 @@ test('multiple targeted searches return one logical endpoint', async () => {
   });
   const result = await discover();
   assert.equal(result.servers.length, 1);
-  assert.deepEqual(result.servers[0].discoverySources, ['map:de_dust2_xmas', 'name:christmas']);
+  assert.deepEqual(result.servers[0].discoverySources, ['name:christmas', 'map:de_dust2_xmas']);
 });
 test('restored generic snow snapshot is reclassified before serving', async () => {
   const saved = { schema: 1, state: {}, servers: [{ ...a, name: 'Public Deathmatch', map: 'fy_snow',
@@ -701,8 +693,8 @@ test('targeted winter name searches stay within five slots and rotate without br
     assert.equal(names.filter(term => weak.has(term)).length, 1);
     assert.ok(names.some(term => ['winter', 'snow'].includes(term)));
     assert.ok(!names.some(term => ['snowy', 'holiday', 'ice', 'frozen'].includes(term)));
-    assert.equal(filters.filter(filter => filter.includes('\\region\\')).length, 8);
-    assert.ok(filters.length <= 33);
+    assert.equal(filters.filter(filter => filter.includes('\\region\\')).length, 1);
+    assert.ok(filters.length <= 26);
     names.forEach(term => seen.add(term));
   }
   assert.deepEqual(seen, new Set([...targetedTerms(rules), 'winter', 'snow']));
