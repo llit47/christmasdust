@@ -114,12 +114,16 @@ export class Monitor {
     const discoveryDescription = typeof raw.description === 'string' ? cleanText(raw.description) : previous?.discoveryDescription;
     const discoverySources = Array.isArray(raw.discoverySources) ?
       [...new Set([...(previous?.discoverySources || []), ...raw.discoverySources])] : previous?.discoverySources;
-    // Discovery cannot re-verify winter identity or overwrite its last live observation.
+    // Steam can update its own evidence, but cannot replay a live observation
+    // as a new theme match/miss or promote a winter-only name on its own.
     const verifiedWinter = previous?.lastSeenAt != null && previous.classification?.signals?.some(signal =>
       signal.kind === 'live-verified-winter-name');
-    const { retire, ...theme } = this.themeObservation({ ...raw,
-      ...(verifiedWinter ? { name: previous.name, map: previous.map } : {}), tags: discoveryTags, description: discoveryDescription,
-      discoverySources }, previous, curated, verifiedWinter);
+    const freshLive = previous?.lastSeenAt != null && this.now() - previous.lastSeenAt <= this.config.staleAfter;
+    const evidence = { ...raw, ...(freshLive || verifiedWinter ? { name: previous.name, map: previous.map } : {}),
+      tags: discoveryTags, description: discoveryDescription, discoverySources };
+    const { retire, ...theme } = freshLive
+      ? { classification: this.classification(evidence, curated, verifiedWinter), retire: false }
+      : this.themeObservation(evidence, previous, curated, verifiedWinter);
     if (retire) {
       if (!previous && raw.candidateOnly === true) Object.assign(theme, { classification: classify({}, this.rules), themeMisses: 0 });
       else { this.servers.delete(address.id); return; }

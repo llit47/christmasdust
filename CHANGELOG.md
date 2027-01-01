@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Preserve fresh live names and maps during Steam discovery so conflicting metadata cannot hide or revive a server.
 - Show declared bots and label player counts that barely change in 24 hours, without claiming a server is fake. Rank them lower, leave them out of the player total and offer a filter to hide them.
 - Put joinable servers with probable players first in Recommended.
 - Keep saved map and country filters when no current server matches, and add a filter reset.
