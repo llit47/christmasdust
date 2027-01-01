@@ -49,14 +49,14 @@ test('every shipped ASCII term is searched within three cycles', async () => {
   for (const term of expected) assert.ok(asked.has(term), term);
 });
 
-test('targeted searches precede regions and no match is not a failure', async () => {
+test('names precede maps, one region comes last and no match is not a failure', async () => {
   const log = quiet(); const filters = [];
   const result = await steamDiscovery(config, rules, async url => {
     filters.push(filterOf(url));
     return json(filterOf(url).includes('\\region\\') ? { servers: [] } : {});
   }, log)();
-  assert.ok(filters.slice(0, -8).every(filter => !filter.includes('\\region\\')));
-  assert.ok(filters.slice(-8).every(filter => filter.includes('\\region\\')));
+  const kinds = filters.map(filter => filter.split('\\')[5]);
+  assert.deepEqual(kinds, [...Array(5).fill('name_match'), ...Array(20).fill('map'), 'region']);
   assert.equal(result.partial, false);
   assert.equal(result.successfulRequests, filters.length);
   assert.deepEqual(log.lines, []);
@@ -64,12 +64,12 @@ test('targeted searches precede regions and no match is not a failure', async ()
 
 test('an empty region and malformed targeted bodies remain failures', async () => {
   const run = async reply => steamDiscovery(config, rules, async url => reply(filterOf(url)), quiet())();
-  const region = await run(filter => json(filter.endsWith('region\\3') ? {} : { servers: [] }));
-  assert.equal(region.partial, true); assert.equal(region.successfulRequests, 32);
+  const region = await run(filter => json(filter.includes('\\region\\') ? {} : { servers: [] }));
+  assert.equal(region.partial, true); assert.equal(region.successfulRequests, 25);
   for (const body of [{}, { response: null }, { response: [] }, { response: { servers: null } }]) {
     const broken = await run(filter => filter.includes('name_match\\*christmas*') ? new Response(JSON.stringify(body)) : json({ servers: [] }));
     assert.equal(broken.partial, true, JSON.stringify(body));
-    assert.equal(broken.successfulRequests, 32);
+    assert.equal(broken.successfulRequests, 25);
   }
 });
 
@@ -81,7 +81,7 @@ test('a server found only by a seasonal name is admitted, queried live, shown an
   let matching = true;
   const web = steamDiscovery(config, rules, async url => {
     const filter = filterOf(url);
-    if (filter.includes('\\region\\')) return json({ servers: filter.endsWith('region\\3') ? [row(cyrillic), row(lookalike)] : [] });
+    if (filter.includes('\\region\\')) return json({ servers: filter.endsWith('region\\2') ? [row(cyrillic), row(lookalike)] : [] });
     return json(matching && filter.includes('*navidad*') ? { servers: [row(found)] } : {});
   }, quiet());
   const queried = [];
