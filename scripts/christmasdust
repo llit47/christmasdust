@@ -64,6 +64,33 @@ cleanup() {
   if [[ -n $management_candidate ]]; then rm -f -- "$management_candidate"; fi
   if [[ -n $channel_candidate ]]; then rm -f -- "$channel_candidate"; fi
 }
+prune_releases() {
+  local LC_ALL=C active path i keep=2
+  local pattern='^[0-9]{8}T[0-9]{6}-[0-9a-f]{12}-[a-zA-Z0-9]{8}$'
+  local -a candidates=()
+  if [[ -L $ROOT/releases || ! -d $ROOT/releases || $switched != false ]] ||
+    ! active=$(readlink -f "$ROOT/current") || [[ $active != "$release" ]]; then
+    echo 'Warning: cannot verify active release, skipping release cleanup.' >&2
+    return 0
+  fi
+  # Glob order in the C locale is chronological by the UTC name prefix.
+  # The complete name breaks ties without relying on mutable directory mtimes.
+  for path in "$ROOT"/releases/*; do
+    [[ ${path##*/} =~ $pattern && ! -L $path && -d $path ]] || continue
+    [[ $path != "$active" && $path != "$previous" ]] || continue
+    candidates+=("$path")
+  done
+  if [[ -n $previous ]]; then keep=1; fi
+  for ((i=${#candidates[@]}-keep-1; i>=0; i--)); do
+    path=${candidates[i]}
+    if [[ -L $path || ! -d $path ]]; then continue; fi
+    if rm -rf --one-file-system -- "$path"; then
+      echo "Removed old release: $path"
+    else
+      echo "Warning: could not remove old release: $path" >&2
+    fi
+  done
+}
 rollback() {
   local result=$1
   trap - ERR INT TERM
@@ -275,5 +302,8 @@ else
   echo 'Application is healthy, but saving the update channel failed.' >&2
   finalization_failed=true
 fi
-echo "ChristmasDust updated to $revision. Previous release retained: ${previous:-none}"
 [[ $finalization_failed == false ]]
+trap - EXIT
+cleanup
+prune_releases
+echo "ChristmasDust updated to $revision. Previous release retained: ${previous:-none}"

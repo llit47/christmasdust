@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- After a successful native update, retain the current and two previous releases and report removal of older releases.
+
 - Retain transaction backups on failed rollback and report interrupted updates as failures.
 - Reject overlapping storage paths and prefer joinable servers when suppressing repeated names.
 - Update body-parser, http-cache-semantics and qs within existing dependency ranges.

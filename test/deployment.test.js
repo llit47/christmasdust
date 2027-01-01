@@ -17,7 +17,7 @@ const linked = '20251005T010000-555555555555-ffffffff';
 const candidateRevision = '0123456789abcdef0123456789abcdef01234567';
 async function transaction(t, failure = '', initialSnapshot = true, detectionBytes = legacyBytes, options = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'christmasdust-deploy-')); t.after(() => rm(dir, { recursive: true, force: true }));
-  for (const sub of ['root/releases/previous', 'root/node/bin', 'etc', 'lib', 'bin', 'fixture/config', 'fixture/src/config', 'fixture/src/services', 'fixture/src/utils', 'fixture/src/storage', 'fixture/scripts']) await mkdir(join(dir, sub), { recursive: true });
+  for (const sub of ['root/releases', 'root/node/bin', 'etc', 'lib', 'bin', 'fixture/config', 'fixture/src/config', 'fixture/src/services', 'fixture/src/utils', 'fixture/src/storage', 'fixture/scripts']) await mkdir(join(dir, sub), { recursive: true });
   await chmod(join(dir, 'etc'), 0o750);
   const releaseDir = join(dir, 'root/releases');
   const old = join(releaseDir, options.retention ? releases[0] : 'previous');
@@ -29,7 +29,7 @@ async function transaction(t, failure = '', initialSnapshot = true, detectionByt
     await symlink(join(dir, 'root/node'), join(releaseDir, releases[1], 'nested'));
     await utimes(join(releaseDir, releases[1]), 2000000000, 2000000000);
     await utimes(join(releaseDir, releases[3]), 1000000000, 1000000000);
-  }
+  } else await mkdir(old);
   await symlink(old, join(dir, 'root/current'));
   if (failure === 'stale-link') await symlink(old, join(dir, 'root/next-link'));
   await writeFile(join(dir, 'root/node/bin/node'), `#!/bin/bash
