@@ -1,4 +1,5 @@
 import express from 'express';
+import { frontendRoutes } from './frontend.js';
 import { ratingRoutes, voterHash } from './ratings.js';
 import { groupEndpointIds } from '../storage/ratings.js';
 import { SAMPLE_MS } from '../storage/player-stats.js';
@@ -79,7 +80,7 @@ export function createApp({ config, monitor, geoip = () => ({}), now = Date.now,
   });
   // Only rating mutations accept bodies; public reads never query network adapters.
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
-  app.use(express.static(fileURLToPath(new URL('../../public', import.meta.url)), { maxAge: 0, dotfiles: 'deny' }));
+  app.use(frontendRoutes(fileURLToPath(new URL('../../public', import.meta.url))));
   app.use((_req, res) => res.sendStatus(404));
   app.use((_error, _req, res, _next) => res.status(500).json({ error: 'Internal server error' }));
   return app;
