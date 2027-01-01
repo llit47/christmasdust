@@ -42,8 +42,21 @@ fsync_paths() {
   }' "$@"
 }
 cleanup() {
-  rm -rf -- "$stage" "$snapshot_backup"
-  if [[ -n $config_backup ]]; then rm -rf -- "$config_backup"; fi
+  # A failed restore can exit through errexit before rollback returns.
+  # Preserve the transaction inputs until the old release passes readiness.
+  if [[ $switched == true ]]; then
+    echo 'Update incomplete. Retaining transaction backups for manual recovery.' >&2
+    if [[ -n $config_backup && -f $config_backup/detection.json ]]; then
+      echo "Detection backup: $config_backup/detection.json" >&2
+    fi
+    if [[ $snapshot_state == present ]]; then
+      echo "Snapshot backup: $snapshot_backup/snapshot.json" >&2
+    fi
+  else
+    rm -rf -- "$snapshot_backup"
+    if [[ -n $config_backup ]]; then rm -rf -- "$config_backup"; fi
+  fi
+  rm -rf -- "$stage"
   if [[ -n $config_candidate ]]; then rm -f -- "$config_candidate"; fi
   if [[ -n $config_restore ]]; then rm -f -- "$config_restore"; fi
   if [[ -n $legacy_candidate ]]; then rm -f -- "$legacy_candidate"; fi
@@ -52,11 +65,11 @@ cleanup() {
   if [[ -n $channel_candidate ]]; then rm -f -- "$channel_candidate"; fi
 }
 rollback() {
-  local result=$?
+  local result=$1
   trap - ERR INT TERM
   if [[ $switched == true && -n $previous && -d $previous ]]; then
     echo 'Update failed; restoring previous application, configuration and snapshot.' >&2
-    systemctl stop christmasdust || true
+    systemctl stop christmasdust
     if [[ $config_switched == true ]]; then
       # Reverse the commit order: durable legacy config first, old pointer second.
       config_restore=$(mktemp "$detection_dir/.${detection_base}.restore.XXXXXXXX")
@@ -83,18 +96,25 @@ rollback() {
     mv -Tf "$ROOT/rollback-link" "$ROOT/current"
     fsync_paths "$ROOT"
     systemctl reset-failed christmasdust || true
-    systemctl start christmasdust || true
-    if health; then echo 'Previous version is healthy.' >&2; else echo 'Rollback needs attention: journalctl -u christmasdust' >&2; fi
-    rollback_restored=true
+    systemctl start christmasdust
+    if health; then
+      echo 'Previous version is healthy.' >&2
+      rollback_restored=true
+      switched=false
+    else
+      echo 'Rollback needs attention: journalctl -u christmasdust' >&2
+    fi
   fi
   if [[ $legacy_backup_created == true && ( ${rollback_restored:-false} == true || $config_switched == false ) ]]; then
     rm -f -- "$legacy_backup"
     fsync_paths "$legacy_backup_dir"
   fi
-  exit "${result:-1}"
+  exit "$result"
 }
 trap cleanup EXIT
-trap rollback ERR INT TERM
+trap 'rollback "$?"' ERR
+trap 'rollback 130' INT
+trap 'rollback 143' TERM
 health() {
   local endpoint expected
   expected=$(cat "$ROOT/current/REVISION")

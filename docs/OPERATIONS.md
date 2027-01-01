@@ -37,6 +37,8 @@ After a machine power loss during an update, the durable release/config pair rem
 
 The management command already installed before this migration cannot run the new migration logic on its first upgrade. That upgrade uses the new application's in-memory legacy conversion and installs the new management command; a subsequent `sudo christmasdust update` writes the versioned file with the transaction above. No manual config edit is needed.
 
+If rollback fails or the previous release cannot pass readiness, the updater retains the protected transaction backups and reports their paths on stderr. Check the service and those copies before retrying. Interrupts during the transaction trigger rollback and return 130 for SIGINT or 143 for SIGTERM when restoration succeeds.
+
 The standard snapshot path is `/var/lib/christmasdust/snapshot.json`. Custom snapshot locations require your own backups; update rollback backs up only the standard path. Snapshot schema is not migrated in 0.1.0; detection config has an explicit versioned migration. Upstream Steam failure deliberately does not fail an application update. First install has no previous release to restore; inspect the journal and retry after correcting configuration/network access.
 
 The updater refreshes the management command only after successful health. It does not silently replace the systemd unit or Node runtime on regular application updates. Review future unit/runtime changes explicitly. Keep Node 24 security patches current using checksum-verified official binaries and restart; runtime upgrades should be staged separately. Release tags are supported by the same command; changing the channel is persisted only after a successful update.

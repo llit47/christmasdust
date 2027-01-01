@@ -67,7 +67,6 @@ exec ${process.execPath} "$@"
       mocks.curl.replace('== health', '== restore-fsync');
   }
   if (['TERM', 'INT'].includes(failure)) {
-    mocks.systemctl += '\n';
     mocks.systemctl = mocks.systemctl.replace('exit 0', `if [[ $1 == start && $revision == candidate ]]; then kill -${failure} "$PPID"; fi\nexit 0`);
   }
   for (const [name, body] of Object.entries(mocks)) await writeFile(join(dir, 'bin', name), `#!/bin/bash\nset -eu\n${body}\n`, { mode: 0o755 });
@@ -109,7 +108,7 @@ for (const failure of ['restore-fsync', 'rollback-health']) test(`failed ${failu
   assert.notEqual(state.result.status, 0);
   for (const [file, contents] of [['detection.json', legacyBytes], ['snapshot.json', 'previous-snapshot']]) {
     const path = state.result.stderr.split('\n').find(line => line.endsWith('/' + file))?.split(' ').at(-1);
-    assert.ok(path?.startsWith(dirname(dirname(state.old))), state.result.stderr);
+    assert.ok(path?.startsWith(dirname(dirname(state.detectionPath)) + '/'), state.result.stderr);
     assert.equal(await readFile(path, 'utf8'), contents);
     assert.equal((await stat(dirname(path))).mode & 0o777, 0o700);
   }

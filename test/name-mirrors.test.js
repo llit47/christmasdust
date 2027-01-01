@@ -10,6 +10,7 @@ import { parseAddress } from '../src/utils/address.js';
 import { Monitor } from '../src/services/monitor.js';
 import { PlayerStatsStore, SAMPLE_MS } from '../src/storage/player-stats.js';
 import { SnapshotStore } from '../src/storage/snapshot.js';
+import { filterServers } from '../public/js/filters.js';
 
 const rules = await loadDetection(new URL('../config/detection.json', import.meta.url));
 const name = 'Winter Community XMAS | [Events!]';
@@ -125,6 +126,7 @@ test('a slower joinable mirror remains visible with the open-slots filter', asyn
   assert.equal(visible[0].id, endpoints[2]);
   assert.equal(visible[0].password, false);
   assert.ok(visible[0].players < visible[0].maxPlayers);
+  assert.deepEqual(filterServers(visible, { search: '', slots: true }, new Set()), visible);
   assert.equal(monitor.servers.size, 5);
 });
 test('public snapshots suppress copies but keep every endpoint queried, persisted and recoverable after restore', async t => {
