@@ -15,6 +15,24 @@ if [[ ${1:-} == setup-geoip ]]; then
 fi
 [[ ${1:-} == update ]] || { echo 'Usage: christmasdust version | sudo christmasdust update [branch-or-tag] | sudo christmasdust setup-geoip'; exit 2; }
 [[ $EUID == 0 ]] || { echo 'Updates require root.' >&2; exit 1; }
+available_kib() {
+  local output
+  output=$(LC_ALL=C df -k --output=avail -- "$ROOT/releases") || return 1
+  [[ $output =~ ^[[:space:]]*Avail[[:space:]]+(0|[1-9][0-9]{0,17})$ ]] || return 1
+  printf '%s\n' "${BASH_REMATCH[1]}"
+}
+# Measured staging footprint: 13296 KiB for the release and 5264 KiB
+# for npm's temporary cache. Reserve more than twice that before any writes.
+minimum_kib=40960
+if ! free_kib=$(available_kib); then
+  echo "Cannot determine free space on $ROOT/releases. Update cancelled." >&2
+  exit 1
+fi
+if (( free_kib < minimum_kib )); then
+  echo "Not enough free space on $ROOT/releases: $free_kib KiB available, $minimum_kib KiB required. Update cancelled." >&2
+  exit 1
+fi
+echo "Free space before update: $free_kib KiB"
 exec 9>/run/lock/christmasdust-update.lock
 flock -n 9 || { echo 'Another update is running.' >&2; exit 1; }
 channel=${2:-$(cat "$CONFIG/channel")}
@@ -306,4 +324,12 @@ fi
 trap - EXIT
 cleanup
 prune_releases
+if free_kib=$(available_kib); then
+  echo "Free space after update: $free_kib KiB"
+  if (( free_kib < 102400 )); then
+    echo 'Warning: less than 100 MiB of free space remains after cleanup.' >&2
+  fi
+else
+  echo "Warning: cannot determine free space after update on $ROOT/releases." >&2
+fi
 echo "ChristmasDust updated to $revision. Previous release retained: ${previous:-none}"

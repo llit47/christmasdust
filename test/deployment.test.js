@@ -208,6 +208,7 @@ test('repeating the same revision creates another protected release and still pr
 test('updater commits a prepared, healthy candidate', async t => {
   const { result, current, snapshot, old, detection, detectionMode } = await transaction(t);
   assert.match(result.stdout, /Free space after update: 40960 KiB/);
+  assert.match(result.stderr, /less than 100 MiB/i);
   assert.equal(result.status, 0, result.stdout + result.stderr); assert.notEqual(current, old); assert.equal(snapshot.trim(), 'changed');
   const migrated = JSON.parse(detection);
   assert.equal(migrated.version, 2); assert.ok(migrated.strong.includes('weihnachten'));
