@@ -23,6 +23,7 @@ export function serverCard(document, server, { location, favorite, toggleFavorit
   star.setAttribute('data-favorite', server.id);
   star.addEventListener('click', event => toggleFavorite(server, event));
   const heading = e('h3', server.name || server.id);
+  heading.setAttribute('title', server.name || server.id);
   title.append(star, heading);
   const ratings = e('div', undefined, 'ratings');
   ratings.setAttribute('aria-label', 'Anonymous server ratings');
